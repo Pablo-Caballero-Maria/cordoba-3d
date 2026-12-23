@@ -34,6 +34,8 @@ export default defineConfig({
   webServer: {
     command: `npx next start --port ${PORT} --hostname 127.0.0.1`,
     url: `http://127.0.0.1:${PORT}`,
+    // As a guest, whatever .env.local says: the tests never touch a real database.
+    env: { MONGODB_URI: "" },
     reuseExistingServer: false,
     timeout: 60_000,
   },
