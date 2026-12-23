@@ -3,3 +3,6 @@ contact_links:
   - name: "Vulnerabilidad de seguridad"
     url: https://github.com/Pablo-Caballero-Maria/cordoba-3d/security/advisories/new
     about: "Infórmala en privado, nunca en un issue público."
+  - name: "La web publicada"
+    url: https://cordoba-3d-nine.vercel.app
+    about: "Compruébalo aquí antes de informar."

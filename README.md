@@ -9,6 +9,7 @@
 [![CI](https://github.com/Pablo-Caballero-Maria/cordoba-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/Pablo-Caballero-Maria/cordoba-3d/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Pablo-Caballero-Maria/cordoba-3d/actions/workflows/codeql.yml/badge.svg)](https://github.com/Pablo-Caballero-Maria/cordoba-3d/actions/workflows/codeql.yml)
 [![Cobertura](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FPablo-Caballero-Maria%2Fcordoba-3d%2Fbadges%2Fcoverage.json)](https://github.com/Pablo-Caballero-Maria/cordoba-3d/actions/workflows/ci.yml)
+[![Web](https://img.shields.io/website?url=https%3A%2F%2Fcordoba-3d-nine.vercel.app&label=web&up_message=en%20l%C3%ADnea)](https://cordoba-3d-nine.vercel.app)
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
@@ -17,12 +18,14 @@
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 
+[**Jugar ahora**](https://cordoba-3d-nine.vercel.app) · [Registro de cambios](CHANGELOG.md)
+
 <img src="docs/img/puente.webp" alt="Un personaje cruza el Puente Romano hacia la Puerta del Puente y la Mezquita-Catedral" width="820">
 
 </div>
 
 Cada edificio está donde está y mide lo que mide: la planta, los pisos, el uso y el año salen del Catastro, y las
-alturas, del LiDAR del IGN. Un _pipeline_ en Python convierte siete fuentes abiertas en teselas binarias, y la web
+alturas, del LiDAR del IGN. Un _pipeline_ en Python convierte seis fuentes abiertas en teselas binarias, y la web
 las dibuja con three.js. Las fachadas, en cambio, son una **recreación** a partir de esos datos, no una copia.
 
 | Edificios | Árboles | Lugares que descubrir | Rutas | Superficie                                         |

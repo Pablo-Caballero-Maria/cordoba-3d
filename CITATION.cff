@@ -10,6 +10,7 @@ version: 1.0.0
 date-released: 2026-12-23
 license: MIT
 repository-code: "https://github.com/Pablo-Caballero-Maria/cordoba-3d"
+url: "https://cordoba-3d-nine.vercel.app"
 keywords:
   - "Córdoba"
   - "ciudad 3D"

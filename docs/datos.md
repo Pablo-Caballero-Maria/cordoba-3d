@@ -14,7 +14,7 @@
 | [Wikidata](https://www.wikidata.org), Wikipedia y Commons                                                                          | Textos, fechas y fotos              | Las fichas de los lugares                                        |
 | [Open-Meteo](https://open-meteo.com)                                                                                               | El tiempo actual                    | Nubes, lluvia, viento y niebla                                   |
 
-Todas se descargan al construir la ciudad. Mientras se juega, el navegador solo pide el tiempo a Open-Meteo, las fotos
+Todas menos Open-Meteo se descargan al construir la ciudad. Mientras se juega, el navegador solo pide el tiempo a Open-Meteo, las fotos
 de los lugares a Wikimedia y el detalle cercano de la foto aérea al IGN.
 
 ## Qué es real y qué no

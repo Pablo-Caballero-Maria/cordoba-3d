@@ -12,7 +12,7 @@ body:
     attributes:
       label: "Dónde"
       options:
-        - "La web publicada"
+        - "La web publicada (cordoba-3d-nine.vercel.app)"
         - "El entorno de desarrollo (npm run dev)"
         - "El pipeline de datos (pipeline/)"
         - "La API o las cuentas"
