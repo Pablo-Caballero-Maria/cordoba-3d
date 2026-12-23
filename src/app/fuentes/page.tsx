@@ -17,10 +17,10 @@ export const metadata: Metadata = {
 
 /** What isn't in any source and has been worked out or drawn. */
 const RECREATED = [
-  "Las fachadas: el Catastro da la forma, la altura, el uso y el año; las ventanas, los balcones y los zócalos se dibujan según eso y el color de la ortofoto.",
+  "Las fachadas: cada muro y cada portal están en su sitio, y donde hay fotografía del Catastro el color, el material, los balcones y las rejas son los que se ven en ella. El reparto exacto de las ventanas no es una copia. Donde no hay fotografía, todo se deduce del año, el uso y la foto aérea.",
   "La especie de casi todos los árboles y la posición de buena parte de las farolas y de los coches aparcados.",
   "Los monumentos principales, modelados a mano sobre su planta real.",
-  "Los peatones y el tráfico. Los autobuses siguen el horario oficial, no su posición en directo.",
+  "Lo que hay en las azoteas, los peatones y el tráfico. Los autobuses siguen el horario oficial, no su posición en directo.",
 ];
 
 const number = (value: number): string => value.toLocaleString("es-ES");
@@ -37,8 +37,9 @@ export default async function SourcesPage() {
       <h1 className="mt-6 font-display text-5xl/tight font-bold text-balance">De dónde salen los datos</h1>
       <p className="mt-4 max-w-prose text-lg text-pretty">
         Esta Córdoba tiene {number(counts.buildings)} edificios, {number(counts.trees)} árboles y{" "}
-        {number(counts.places)} lugares que descubrir. Todo se ha reconstruido con datos públicos, por última
-        vez el {date}.
+        {number(counts.places)} lugares que descubrir. {number(counts.photographed)} edificios llevan los
+        colores de su propia fotografía y {number(counts.portals)} portales tienen su número. Todo se ha
+        reconstruido con datos y materiales abiertos, por última vez el {date}.
       </p>
       <ul className="mt-10 divide-y divide-line border-y border-line">
         {sources.map(({ name, what, url, licence }) => (
@@ -64,7 +65,8 @@ export default async function SourcesPage() {
       </ul>
       <p className="mt-10 max-w-prose text-muted">
         Contiene información del Catastro, © Instituto Geográfico Nacional de España y © colaboradores de
-        OpenStreetMap. La fotografía de cada lugar lleva junto a ella su autor y su licencia.
+        OpenStreetMap. La fotografía de cada lugar lleva junto a ella su autor y su licencia. Las de las
+        fachadas las enseña el propio Catastro cuando se toca un edificio: aquí no se guarda ninguna.
       </p>
     </main>
   );

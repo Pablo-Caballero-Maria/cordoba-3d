@@ -6,7 +6,9 @@ import { ORIGIN, TILE_SIZE, UNIT, tileKey } from "@/lib/world/constants";
 import { load } from "@/lib/world/format";
 import type { Box } from "@/lib/world/info";
 import { nearestOnSegment } from "@/lib/world/geometry";
+import { readPeople, type People, type PeopleMeta } from "@/lib/world/people";
 import { paintGround, paintLights, type GroundMode, type Patch } from "@/lib/world/paint";
+import { paintStuff } from "@/lib/world/stuff";
 import { Way } from "@/lib/world/styles";
 import { sampleTerrain, toTile, type Owner, type Tile, type TileMeta } from "@/lib/world/tile";
 
@@ -20,6 +22,9 @@ export interface LoadedTile extends BuiltTile {
   trees: Placed;
   props: Placed;
   owners: Owner[];
+  /** The streets of the portals and what the signs say. */
+  names: string[];
+  signs: string[];
 }
 
 /** Keeps the last things used. */
@@ -126,11 +131,22 @@ export const worldWorker = {
     const tile = await readTile(col, row);
     const built = buildTile(tile);
     const { trees, props } = place(tile, built.heights);
-    const loaded: LoadedTile = { ...built, trees, props, owners: tile.meta.owners };
+    const { owners, names, signs = [] } = tile.meta;
+    const loaded: LoadedTile = { ...built, trees, props, owners, names, signs };
     const placed = [trees.spots, trees.kinds, props.spots, props.kinds].map(
       (view) => view.buffer as ArrayBuffer,
     );
     return transfer(loaded, [...transferables(built), ...placed]);
+  },
+
+  /** What the ground of a patch is made of, as a picture with a colour per material (lib/world/stuff.ts). */
+  async paintStuff(patch: Patch, pixels: number): Promise<ImageBitmap> {
+    const canvas = new OffscreenCanvas(pixels, pixels);
+    const pen = canvas.getContext("2d", { alpha: false });
+    if (!pen) throw new Error("No canvas in this worker");
+    paintStuff(pen, patch, pixels, await Promise.all(touched(patch).map(([col, row]) => readTile(col, row))));
+    const picture = canvas.transferToImageBitmap();
+    return transfer(picture, [picture]);
   },
 
   /** The ground of a patch, as a picture ready to be a texture. */
@@ -158,6 +174,32 @@ export const worldWorker = {
     }
     const picture = canvas.transferToImageBitmap();
     return transfer(picture, [picture]);
+  },
+
+  /** The pixels of some pictures, all taken to the same size, one after another. */
+  async pixels(urls: string[], width: number, height = width): Promise<Uint8Array<ArrayBuffer>> {
+    const size = width * height * 4;
+    const all = new Uint8Array(urls.length * size);
+    const pictures = await Promise.all(urls.map(fetchImage));
+    const pen = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+    if (!pen) throw new Error("No canvas in this worker");
+    pictures.forEach((picture, i) => {
+      if (!picture) throw new Error(`${urls[i]} is missing`);
+      pen.clearRect(0, 0, width, height);
+      pen.drawImage(picture, 0, 0, width, height);
+      picture.close();
+      all.set(pen.getImageData(0, 0, width, height).data, i * size);
+    });
+    return transfer(all, [all.buffer]);
+  },
+
+  /** The passers-by: their meshes and where their bones are in each picture of their movements. */
+  async people(): Promise<People> {
+    const people = readPeople(await load<PeopleMeta>("/people/people.bin"));
+    const buffers = people.people.flatMap(({ levels }) =>
+      levels.flatMap((level) => Object.values(level).map((part: Uint8Array<ArrayBuffer>) => part.buffer)),
+    );
+    return transfer(people, [people.poses.buffer, ...buffers]);
   },
 
   /** How lit every street of the city is at night, seen from above. */

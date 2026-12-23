@@ -9,7 +9,7 @@ import { gameY, pairs, type LandmarkRecord, type Site } from "./site";
 type Point = [x: number, z: number];
 
 /** Stands an outline up, from one height to another. */
-function prism(kit: Kit, outline: Point[], bottom: number, top: number, finish: Finish): void {
+export function prism(kit: Kit, outline: Point[], bottom: number, top: number, finish: Finish): void {
   const geometry = new ExtrudeGeometry(polygon(outline.map(([x, z]) => [x, -z] as const)), {
     depth: top - bottom,
     bevelEnabled: false,
@@ -17,9 +17,17 @@ function prism(kit: Kit, outline: Point[], bottom: number, top: number, finish: 
   kit.add(geometry, finish, new Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, bottom, 0));
 }
 
-/** Blocks along the edge of a tower, with gaps between them. */
-function battlements(kit: Kit, outline: Point[], y: number, finish: Finish, every = 1.5): void {
+/** Blocks along the edge of a tower, with gaps between them. An `open` line doesn't go back to its start. */
+export function battlements(
+  kit: Kit,
+  outline: Point[],
+  y: number,
+  finish: Finish,
+  every = 1.5,
+  open = false,
+): void {
   outline.forEach(([ax, az], i) => {
+    if (open && i === outline.length - 1) return;
     const [bx, bz] = outline[(i + 1) % outline.length];
     const length = Math.hypot(bx - ax, bz - az);
     const count = Math.max(1, Math.floor(length / every));
@@ -35,7 +43,7 @@ function battlements(kit: Kit, outline: Point[], y: number, finish: Finish, ever
   });
 }
 
-function pyramid(size: number, height: number): BufferGeometry {
+export function pyramid(size: number, height: number): BufferGeometry {
   return new Kit()
     .lathe(
       0,
@@ -53,7 +61,7 @@ function pyramid(size: number, height: number): BufferGeometry {
 }
 
 /** Walls of an outline as solid blocks: enough to keep the player out of a tower. */
-function wallOff(site: Site, outline: Point[], bottom: number, top: number): void {
+export function wallOff(site: Site, outline: Point[], bottom: number, top: number): void {
   outline.forEach(([ax, az], i) => {
     const [bx, bz] = outline[(i + 1) % outline.length];
     const length = Math.hypot(bx - ax, bz - az);
@@ -72,7 +80,7 @@ function wallOff(site: Site, outline: Point[], bottom: number, top: number): voi
   });
 }
 
-function isInside(outline: Point[], x: number, z: number): boolean {
+export function isInside(outline: Point[], x: number, z: number): boolean {
   let inside = false;
   outline.forEach(([ax, az], i) => {
     const [bx, bz] = outline[(i + 1) % outline.length];

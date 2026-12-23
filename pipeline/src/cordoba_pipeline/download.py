@@ -18,6 +18,7 @@ from PIL import Image
 from .config import DETAIL, LANDSCAPE, RAW, Box, all_tiles, tile_box
 
 CATASTRO = "https://www.catastro.hacienda.gob.es/INSPIRE/Buildings/14/14900-CORDOBA/A.ES.SDGC.BU.14900.zip"
+ADDRESSES = "https://www.catastro.hacienda.gob.es/INSPIRE/Addresses/14/14900-CORDOBA/A.ES.SDGC.AD.14900.zip"
 OSM = "https://download.geofabrik.de/europe/spain/andalucia-latest.osm.pbf"
 WCS_TERRAIN = "https://servicios.idee.es/wcs-inspire/mdt"
 WCS_SURFACE = "https://wcs-mds.idee.es/mds"
@@ -237,6 +238,7 @@ async def everything() -> None:
         downloader = Downloader(client)
         await asyncio.gather(
             downloader.archive(RAW / "catastro", CATASTRO),
+            downloader.archive(RAW / "addresses", ADDRESSES),
             downloader.archive(RAW / "gtfs", GTFS),
             streets(downloader),
             downloader.file(RAW / "wikidata.json", WIKIDATA, {"query": WIKIDATA_QUERY, "format": "json"}),

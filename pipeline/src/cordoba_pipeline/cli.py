@@ -16,10 +16,13 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from . import (
+    addresses,
     buildings,
     cartography,
     catastro,
     download,
+    facades,
+    fronts,
     grids,
     ground,
     imagery,
@@ -46,7 +49,8 @@ from .config import (
 )
 
 SOURCES = [
-    {"name": "Dirección General del Catastro", "what": "Plantas, alturas, usos y años de los edificios (INSPIRE)",
+    {"name": "Dirección General del Catastro",
+     "what": "Plantas, alturas, usos y años de los edificios, sus portales y las fotografías de sus fachadas",
      "url": "https://www.catastro.hacienda.gob.es/webinspire/index.html", "licence": "Reutilización con cita"},
     {"name": "Instituto Geográfico Nacional", "what": "Ortofoto PNOA, relieve MDT05/MDT25 y alturas LiDAR MDSn",
      "url": "https://pnoa.ign.es", "licence": "CC BY 4.0 scne.es"},
@@ -58,6 +62,10 @@ SOURCES = [
      "url": "https://www.aucorsa.es", "licence": "Licencia de datos NAP"},
     {"name": "Wikidata, Wikipedia y Wikimedia Commons", "what": "Textos, fechas y fotografías de los lugares",
      "url": "https://www.wikidata.org", "licence": "CC0 · CC BY-SA"},
+    {"name": "Poly Haven", "what": "Fotografías de materiales: cal, ladrillo, piedra, tejas, adoquines y hierba",
+     "url": "https://polyhaven.com", "licence": "CC0"},
+    {"name": "Microsoft Rocketbox", "what": "Las figuras y los movimientos de los peatones",
+     "url": "https://github.com/microsoft/Microsoft-Rocketbox", "licence": "MIT"},
     {"name": "Open-Meteo", "what": "El tiempo que hace ahora", "url": "https://open-meteo.com", "licence": "CC BY 4.0"},
 ]  # fmt: skip
 
@@ -109,7 +117,8 @@ def _write_tile(tile: tuple[int, int]) -> int:
         **tiles.trees(frame, w["trees"]),
         **tiles.props(frame, w["props"].get(tile, [])),
     }
-    data = tiles.pack(arrays, {"owners": owners, "names": names})
+    doors, signs = tiles.openings(w["volumes"].get(tile, []), names)
+    data = tiles.pack({**arrays, **doors}, {"owners": owners, "names": names, "signs": signs})
     return tiles.write(OUT / "tiles" / f"{tile[0]}_{tile[1]}.bin", data)
 
 
@@ -144,13 +153,25 @@ def build(with_photos: bool = True) -> None:
 
     handmade = landmarks.handmade_ground(city_map)
     city = buildings.build(cadastre, city_map, heights, every, handmade)
-    square = next(a.shape for a in city_map.areas if a.id == landmarks.OUTLINED["corredera"])
+    outlines = {a.id: a.shape for a in city_map.areas}
+    square, castle = (outlines[landmarks.OUTLINED[name]] for name in ("corredera", "alcazar"))
     porticoes = buildings.arcade(city.volumes, square)
     footprints = [v.polygon for v in city.volumes]
     say(f"{len(city.volumes)} volumes, {sum(v.roof is not None for v in city.volumes)} pitched roofs")
 
     streets, painted = ground.streets(city_map), ground.areas(city_map, cadastre)
-    towers = [piece for piece in shapely.get_parts(handmade.buffer(2)) if piece.geom_type == "Polygon"]
+    photographed = facades.dress(city, facades.load(), castle)
+    say(f"{photographed} buildings as their photographs show")
+    fronts.look_at_walls(city.volumes, streets, painted)
+    walls = fronts.Fronts(city)
+    portals = walls.add_portals(addresses.load(), streets)
+    signs = walls.add_signs(city_map)
+    say(f"{portals} portals and {signs} signs")
+    towers = [
+        piece
+        for piece in shapely.get_parts(shapely.union_all([handmade.buffer(2), landmarks.gates(city_map)]))
+        if piece.geom_type == "Polygon"
+    ]
     wood = trees.find(city_map, heights, footprint_mask(heights.vegetation, [*footprints, *towers]), river, every)
     furniture = props.every(city_map, streets, painted, footprints)
     say(f"{len(streets)} streets, {len(wood.x)} trees, {len(furniture)} props")
@@ -165,7 +186,7 @@ def build(with_photos: bool = True) -> None:
     _world.update(
         city=city, volumes=by_tile, props=props_by_tile, trees=wood, river=river, heights=heights,
         streets=Index(streets, lambda s: s.line), areas=Index(painted, lambda a: a.polygon),
-        fences=Index(ground.fences(city_map), lambda f: f.line),
+        fences=Index(ground.fences(city_map, landmarks.gates(city_map)), lambda f: f.line),
     )  # fmt: skip
     with ProcessPoolExecutor(mp_context=multiprocessing.get_context("fork")) as pool:
         size = sum(pool.map(_write_tile, every))
@@ -182,7 +203,11 @@ def build(with_photos: bool = True) -> None:
     tiles.write(OUT / "drive.bin", tiles.network(network.build(streets, network.DRIVABLE)))
     tiles.write(OUT / "walk.bin", tiles.network(network.build(streets, network.WALKABLE, on_foot=True)))
     tiles.write(OUT / "landscape.bin", landscape(heights))
-    tiles.write(OUT / "world.json", manifest(every, city, wood, found))
+    counts = {
+        "buildings": len(city.owners), "volumes": len(city.volumes), "photographed": photographed,
+        "portals": portals, "signs": signs, "trees": len(wood.x), "places": len(found),
+    }  # fmt: skip
+    tiles.write(OUT / "world.json", manifest(every, counts))
     say(f"{len(found)} places")
     size = cartography.draw(painted, streets, city.volumes, river)
     say(f"plan of the city, {size / 1e6:.1f} MB")
@@ -191,7 +216,7 @@ def build(with_photos: bool = True) -> None:
         say("photos: " + ", ".join(f"{name} {size / 1e6:.1f} MB" for name, size in sizes.items()))
 
 
-def manifest(every: list[tuple[int, int]], city: buildings.City, wood: trees.Trees, found: list[dict]) -> dict:
+def manifest(every: list[tuple[int, int]], counts: dict[str, int]) -> dict:
     corner = to_local(CITY.x0, CITY.y1)
     far = to_local(LANDSCAPE.x0, LANDSCAPE.y1)
     ruins = to_local(MEDINA_AZAHARA.x0, MEDINA_AZAHARA.y1)
@@ -206,9 +231,7 @@ def manifest(every: list[tuple[int, int]], city: buildings.City, wood: trees.Tre
         "medinaAzahara": {"x": ruins[0], "z": ruins[1], "width": MEDINA_AZAHARA.width, "depth": MEDINA_AZAHARA.height},
         "landscape": {"x": far[0], "z": far[1], "size": LANDSCAPE.width, "step": 100, "photos": 8},
         "tiles": [list(tile) for tile in every],
-        "counts": {
-            "buildings": len(city.owners), "volumes": len(city.volumes), "trees": len(wood.x), "places": len(found),
-        },
+        "counts": counts,
         "sources": SOURCES,
     }  # fmt: skip
 

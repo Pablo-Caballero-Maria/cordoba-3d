@@ -20,6 +20,8 @@ import type { Collision } from "./collision";
 const REACH = 480;
 const MOST = 90;
 const BEAM = 46;
+/** From here on only the tile is drawn: a horizon full of beams doesn't look like a city. */
+const BEAM_REACH = 200;
 const UP = new Vector3(0, 1, 0);
 
 const TINT = new Color();
@@ -31,7 +33,7 @@ export class Beacons {
   readonly group = new Group();
   private readonly tiles: InstancedMesh;
   private readonly beams: InstancedMesh;
-  private shown: { place: Place; y: number; scale: number }[] = [];
+  private shown: { place: Place; y: number; scale: number; beam: number }[] = [];
   private hidden: ReadonlySet<string> = new Set();
   private readonly matrix = new Matrix4();
   private readonly turn = new Quaternion();
@@ -70,7 +72,8 @@ export class Beacons {
     this.shown = near.map(({ place, gap }) => ({
       place,
       y: this.collision.floorAt(place.x, place.z, 1e5) + 3.4,
-      scale: Math.min((REACH - gap) / 120, 1) * Math.min(0.55 + gap / 220, 2),
+      scale: Math.min((REACH - gap) / 120, 1) * Math.min(0.55 + gap / 260, 1.5),
+      beam: Math.min(Math.max((BEAM_REACH - gap) / 60, 0), 1),
     }));
     this.shown.forEach(({ place }, i) => {
       TINT.set(CATEGORY_INFO[place.category].colour);
@@ -84,11 +87,14 @@ export class Beacons {
   }
 
   animate(time: number): void {
-    this.shown.forEach(({ place, y, scale }, i) => {
+    this.shown.forEach(({ place, y, scale, beam }, i) => {
       this.turn.setFromAxisAngle(UP, time * 1.4 + i);
       SPOT.set(place.x, y + Math.sin(time * 1.8 + i) * 0.35 * scale, place.z);
       this.tiles.setMatrixAt(i, this.matrix.compose(SPOT, this.turn, SIZE.setScalar(scale)));
-      this.beams.setMatrixAt(i, this.matrix.compose(SPOT, this.turn, SIZE.set(scale, 1, scale)));
+      this.beams.setMatrixAt(
+        i,
+        this.matrix.compose(SPOT, this.turn, SIZE.set(scale * beam, beam, scale * beam)),
+      );
     });
     this.tiles.instanceMatrix.needsUpdate = true;
     this.beams.instanceMatrix.needsUpdate = true;

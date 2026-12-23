@@ -5,7 +5,7 @@
 import { UNIT, TILE_SIZE } from "./constants";
 import type { WorldArray } from "./format";
 import type { Box } from "./info";
-import { Prop, Style, Surface, Way } from "./styles";
+import { Paving, Prop, Style, Surface, Way } from "./styles";
 import { HEAD, type Tile } from "./tile";
 
 /** A square of ground: its north-west corner and side, in metres. */
@@ -17,7 +17,7 @@ export interface Patch {
 
 export type GroundMode = "map" | "photo";
 
-type Canvas2D = OffscreenCanvasRenderingContext2D;
+export type Canvas2D = OffscreenCanvasRenderingContext2D;
 
 const AREA_COLOURS: Record<number, [colour: string, alpha: number]> = {
   [Surface.Grass]: ["#7d9449", 0.7],
@@ -37,24 +37,36 @@ const AREA_COLOURS: Record<number, [colour: string, alpha: number]> = {
   [Surface.Waste]: ["#b9a27c", 0.35],
   [Surface.Cemetery]: ["#bcb49c", 0.5],
   [Surface.Ballast]: ["#94897c", 0.8],
+  [Surface.Setts]: ["#a39c90", 0.96],
+  [Surface.Pebbles]: ["#b1a58f", 0.96],
 };
 
 const PAVEMENT = "#bdb3a4";
-const ASPHALT = "#8b8884";
-const COBBLES = "#b3a68f";
-const PAVING = "#c6baa7";
+const PAVINGS: Record<number, string> = {
+  [Paving.Asphalt]: "#84817d",
+  [Paving.Slabs]: "#beb3a2",
+  [Paving.Setts]: "#a19a8e",
+  [Paving.Pebbles]: "#aea28d",
+  [Paving.Earth]: "#bfa67f",
+};
 
-interface StreetPaint {
+export interface StreetPaint {
   way: number;
   width: number;
   lanes: number;
   oneway: boolean;
-  cobbled: boolean;
+  paving: number;
   first: number;
   count: number;
 }
 
-const DRIVEN = new Set<number>([Way.Primary, Way.Secondary, Way.Tertiary, Way.Residential, Way.Motorway]);
+export const DRIVEN = new Set<number>([
+  Way.Primary,
+  Way.Secondary,
+  Way.Tertiary,
+  Way.Residential,
+  Way.Motorway,
+]);
 
 export function streetsOf(tile: Tile): StreetPaint[] {
   const streets: StreetPaint[] = [];
@@ -69,7 +81,7 @@ export function streetsOf(tile: Tile): StreetPaint[] {
         width: width / 5,
         lanes,
         oneway: !!(flags & 1),
-        cobbled: !!(flags & 2),
+        paving: flags >> 3,
         first,
         count,
       });
@@ -80,48 +92,14 @@ export function streetsOf(tile: Tile): StreetPaint[] {
   return streets.sort((a, b) => b.way - a.way);
 }
 
-/** A small seamless picture of paving slabs or cobbles, 2 m wide. */
-function pavingPattern(kind: "slabs" | "cobbles", scale: number): CanvasPattern | null {
-  const side = Math.round(2 * scale);
-  const canvas = new OffscreenCanvas(side, side);
-  const pen = canvas.getContext("2d");
-  if (!pen) return null;
-  if (kind === "slabs") {
-    pen.strokeStyle = "rgba(84,70,54,0.24)";
-    pen.lineWidth = Math.max(1, scale * 0.05);
-    const cell = side / 4;
-    for (let row = 0; row < 4; row++) {
-      pen.strokeRect(-1, row * cell, side + 2, cell);
-      for (let col = 0; col < 3; col++) {
-        const x = (col + (row % 2) / 2) * (side / 2);
-        pen.beginPath();
-        pen.moveTo(x, row * cell);
-        pen.lineTo(x, (row + 1) * cell);
-        pen.stroke();
-      }
-    }
-  } else {
-    const cells = 10;
-    const cell = side / cells;
-    for (let row = 0; row < cells; row++) {
-      for (let col = 0; col < cells; col++) {
-        const shade = ((row * 7 + col * 13 + row * col * 3) % 10) / 10;
-        pen.fillStyle = `rgba(${shade > 0.5 ? "255,246,228" : "60,48,34"},${0.05 + shade * 0.12})`;
-        pen.fillRect(col * cell + 0.5, row * cell + 0.5, cell - 1, cell - 1);
-      }
-    }
-  }
-  return pen.createPattern(canvas, "repeat");
-}
-
 /** Traces some rings of int16 pairs. */
-function trace(pen: Canvas2D, plan: Int16Array, first: number, count: number, close: boolean): void {
+export function trace(pen: Canvas2D, plan: Int16Array, first: number, count: number, close: boolean): void {
   pen.moveTo(plan[first * 2], plan[first * 2 + 1]);
   for (let i = 1; i < count; i++) pen.lineTo(plan[(first + i) * 2], plan[(first + i) * 2 + 1]);
   if (close) pen.closePath();
 }
 
-function paintAreas(pen: Canvas2D, tile: Tile, slabs: CanvasPattern | null): void {
+function paintAreas(pen: Canvas2D, tile: Tile): void {
   let ring = 0;
   let point = 0;
   for (let area = 0; area < tile.areaHead.length / 2; area++) {
@@ -138,10 +116,6 @@ function paintAreas(pen: Canvas2D, tile: Tile, slabs: CanvasPattern | null): voi
     pen.fillStyle = colour;
     pen.fill("evenodd");
     pen.globalAlpha = 1;
-    if (surface === Surface.Plaza && slabs) {
-      pen.fillStyle = slabs;
-      pen.fill("evenodd");
-    }
     if (surface === Surface.Pool || surface === Surface.Water) {
       pen.strokeStyle = "#e8e0d2";
       pen.lineWidth = 0.5 / UNIT;
@@ -155,11 +129,8 @@ function paintAreas(pen: Canvas2D, tile: Tile, slabs: CanvasPattern | null): voi
   }
 }
 
-/**
- * What is between the buildings of a street: first a plain grey that hides the shadows and the cars of the
- * photo, then the pavement next to the walls.
- */
-function paintAprons(pen: Canvas2D, tile: Tile, step: "streets" | "pavements"): void {
+/** The outlines of the buildings: those that touch the street, and the villas and sheds with their own plot. */
+export function outlines(tile: Tile): [Path2D, Path2D] {
   let ring = 0;
   let point = 0;
   const groups: [Path2D, Path2D] = [new Path2D(), new Path2D()];
@@ -176,6 +147,15 @@ function paintAprons(pen: Canvas2D, tile: Tile, step: "streets" | "pavements"): 
       point += count;
     }
   }
+  return groups;
+}
+
+/**
+ * What is between the buildings of a street: first a plain grey that hides the shadows and the cars of the
+ * photo, then the pavement next to the walls.
+ */
+function paintAprons(pen: Canvas2D, tile: Tile, step: "streets" | "pavements"): void {
+  const groups = outlines(tile);
   pen.lineJoin = "round";
   if (step === "streets") {
     pen.strokeStyle = "#a59d92";
@@ -199,20 +179,14 @@ function paintAprons(pen: Canvas2D, tile: Tile, step: "streets" | "pavements"): 
   pen.fill(groups[0]);
 }
 
-function strokeStreet(pen: Canvas2D, tile: Tile, street: StreetPaint, width: number): void {
+export function strokeStreet(pen: Canvas2D, tile: Tile, street: StreetPaint, width: number): void {
   pen.beginPath();
   trace(pen, tile.streetPlan, street.first, street.count, false);
   pen.lineWidth = width / UNIT;
   pen.stroke();
 }
 
-function paintStreets(
-  pen: Canvas2D,
-  tile: Tile,
-  detailed: boolean,
-  slabs: CanvasPattern | null,
-  cobbles: CanvasPattern | null,
-): void {
+function paintStreets(pen: Canvas2D, tile: Tile, detailed: boolean): void {
   const streets = streetsOf(tile);
   pen.lineCap = "round";
   pen.lineJoin = "round";
@@ -221,16 +195,20 @@ function paintStreets(
     if (street.way <= Way.Living && street.way !== Way.Motorway)
       strokeStreet(pen, tile, street, street.width + 4.2);
   }
-  // The kerb.
-  pen.strokeStyle = "#9f978a";
-  for (const street of streets) {
-    if (DRIVEN.has(street.way)) strokeStreet(pen, tile, street, street.width + 0.5);
+  // The kerb: a line of pale stone and, below it, the dirt of the gutter.
+  const driven = streets.filter(({ way }) => DRIVEN.has(way));
+  if (detailed) {
+    for (const [colour, extra] of [
+      ["#8d857a", 0.62],
+      ["#cfc7ba", 0.54],
+      ["#5f5b56", 0.2],
+    ] as const) {
+      pen.strokeStyle = colour;
+      for (const street of driven) strokeStreet(pen, tile, street, street.width + extra);
+    }
   }
   for (const street of streets) {
-    if (street.way === Way.Path) {
-      pen.strokeStyle = "rgba(190,163,122,0.8)";
-      strokeStreet(pen, tile, street, street.width);
-    } else if (street.way === Way.Rail) {
+    if (street.way === Way.Rail) {
       pen.strokeStyle = "#8d8276";
       strokeStreet(pen, tile, street, 3.4);
       pen.lineCap = "butt";
@@ -239,25 +217,15 @@ function paintStreets(
       strokeStreet(pen, tile, street, 2.4);
       pen.setLineDash([]);
       pen.lineCap = "round";
-    } else if (street.way === Way.Cycleway) {
-      pen.strokeStyle = "#a5604b";
-      strokeStreet(pen, tile, street, street.width);
-    } else if (street.way === Way.Footway || street.way === Way.Steps || street.way === Way.Pedestrian) {
-      pen.strokeStyle = PAVING;
-      strokeStreet(pen, tile, street, street.width);
-      const pattern = street.way === Way.Pedestrian && street.cobbled ? cobbles : slabs;
-      if (pattern) {
-        pen.strokeStyle = pattern;
-        strokeStreet(pen, tile, street, street.width);
-      }
-    } else {
-      pen.strokeStyle = street.cobbled ? COBBLES : ASPHALT;
-      strokeStreet(pen, tile, street, street.width);
-      if (street.cobbled && cobbles) {
-        pen.strokeStyle = cobbles;
-        strokeStreet(pen, tile, street, street.width);
-      }
+      continue;
     }
+    pen.strokeStyle =
+      street.way === Way.Cycleway
+        ? "#a5604b"
+        : street.way === Way.Path
+          ? "rgba(190,163,122,0.8)"
+          : PAVINGS[street.paving];
+    strokeStreet(pen, tile, street, street.width);
   }
   if (detailed) paintMarkings(pen, tile, streets);
 }
@@ -267,7 +235,7 @@ function paintMarkings(pen: Canvas2D, tile: Tile, streets: StreetPaint[]): void 
   pen.lineCap = "butt";
   pen.strokeStyle = "rgba(240,238,230,0.85)";
   for (const street of streets) {
-    if (street.way > Way.Tertiary || street.cobbled || street.lanes < 2) continue;
+    if (street.way > Way.Tertiary || street.paving !== Paving.Asphalt || street.lanes < 2) continue;
     if (!street.oneway && street.lanes === 2) {
       pen.setLineDash([2.5 / UNIT, 3 / UNIT]);
       strokeStreet(pen, tile, street, 0.13);
@@ -333,12 +301,6 @@ export function paintGround(
 ): void {
   const scale = pixels / patch.size;
   const detailed = scale > 1.5;
-  const slabs = scale > 5 ? pavingPattern("slabs", scale) : null;
-  const cobbles = scale > 3 ? pavingPattern("cobbles", scale) : null;
-  // The patterns are drawn in pixels; the rest, in the tile's units.
-  const toPixels = new DOMMatrix().scale(1 / (scale * UNIT));
-  slabs?.setTransform(toPixels);
-  cobbles?.setTransform(toPixels);
 
   pen.setTransform(1, 0, 0, 1, 0, 0);
   pen.fillStyle = "#a89a7f";
@@ -357,8 +319,8 @@ export function paintGround(
   const passes: ((tile: Tile) => void)[] = [
     (tile) => paintAprons(pen, tile, "streets"),
     (tile) => paintAprons(pen, tile, "pavements"),
-    (tile) => paintAreas(pen, tile, slabs),
-    (tile) => paintStreets(pen, tile, detailed, slabs, cobbles),
+    (tile) => paintAreas(pen, tile),
+    (tile) => paintStreets(pen, tile, detailed),
     (tile) => (detailed ? paintCrossings(pen, tile) : undefined),
   ];
   for (const pass of passes) {

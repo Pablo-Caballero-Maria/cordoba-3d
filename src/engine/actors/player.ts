@@ -3,9 +3,9 @@ import { Color, Group, Matrix4, Quaternion, Vector3, type MeshStandardMaterial, 
 
 import { clamp, lerp, turnTowards } from "@/lib/world/geometry";
 import type { Collision } from "../collision";
-import type { SharedUniforms } from "../materials/shared";
 import { createDrone } from "./drone";
-import { Crowd, type Clothes } from "./figure";
+import { blend, poseAt } from "@/lib/world/people";
+import { Crowd, PLAYER, type Cast } from "./people";
 import { VEHICLES, createFleet } from "./vehicles";
 
 export type Mode = "walk" | "drive" | "fly";
@@ -21,7 +21,6 @@ export interface Wish {
 const RADIUS = 0.32;
 const HEIGHT = 1.75;
 const GRAVITY = 18;
-const LOOK: Clothes = { skin: "#d9a27a", top: "#a8322a", bottom: "#2f3b52", hair: "#2a1a12" };
 
 export class Player {
   /** The feet of the person, the ground under the car or the centre of the drone. */
@@ -37,7 +36,9 @@ export class Player {
   private steering = 0;
   grounded = true;
   private phase = 0;
+  /** 0 standing, 1 moving. */
   private stride = 0;
+  private idle = 0;
   private readonly figure: Crowd;
   private readonly car: ReturnType<typeof createFleet>;
   private readonly drone = createDrone();
@@ -45,14 +46,13 @@ export class Player {
 
   constructor(
     private readonly collision: Collision,
-    shared: SharedUniforms,
+    private readonly cast: Cast,
     paint: MeshStandardMaterial,
   ) {
-    this.figure = new Crowd(1, shared);
-    this.figure.dress(0, LOOK);
+    this.figure = new Crowd(cast, 1, Infinity);
     this.car = createFleet(VEHICLES[0], 1, paint);
     this.car.setColorAt(0, new Color("#c23a2c"));
-    this.object.add(this.figure.mesh, this.car, this.drone.object);
+    this.object.add(this.figure.group, this.car, this.drone.object);
   }
 
   get speed(): number {
@@ -247,19 +247,23 @@ export class Player {
 
   private show(dt: number): void {
     const { position, mode } = this;
-    this.figure.mesh.visible = mode === "walk";
+    this.figure.group.visible = mode === "walk";
     this.car.visible = mode === "drive";
     this.drone.object.visible = mode === "fly";
     if (mode === "walk") {
+      const who = this.cast.people.findIndex(({ name }) => name === PLAYER);
+      if (who < 0) return;
+      const { moves } = this.cast.people[who];
       const pace = Math.hypot(this.velocity.x, this.velocity.z);
-      this.stride = lerp(
-        this.stride,
-        this.grounded ? Math.min(pace / 3.2, 1.5) : 0.6,
-        1 - Math.exp(-dt * 10),
-      );
-      this.phase += (2.2 + Math.min(pace, 9) * 1.35) * dt * (pace > 0.15 ? 1 : 0);
-      this.figure.place(0, position.x, position.y, position.z, this.heading, this.phase, this.stride);
-      this.figure.show(1);
+      this.stride = lerp(this.stride, pace > 0.15 || !this.grounded ? 1 : 0, 1 - Math.exp(-dt * 10));
+      const move = pace > 2.1 || !this.grounded ? moves.run : moves.walk;
+      // In the air the legs almost stop.
+      this.phase += this.grounded ? (dt * pace) / (move.speed * (pace > 6 ? 1.5 : 1)) : dt * 0.15;
+      this.idle += dt;
+      const pose = blend(poseAt(moves.idle, this.idle), poseAt(move, this.phase), this.stride);
+      const { x, y, z } = position;
+      this.figure.add(who, { x, y, z, heading: this.heading, size: 1 }, pose, 0);
+      this.figure.finish();
     } else if (mode === "drive") {
       const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), this.tilt);
       turn.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.heading));

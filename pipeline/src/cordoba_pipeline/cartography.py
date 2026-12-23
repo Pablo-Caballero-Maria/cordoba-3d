@@ -19,7 +19,7 @@ _AREAS = {
     Surface.PLAZA: "#fbf3e2", Surface.PARKING: "#e6ddcd", Surface.PITCH: "#bcd49a", Surface.COURT: "#e2b48f",
     Surface.PLAYGROUND: "#ecd2a0", Surface.POOL: "#8fc7d6", Surface.WATER: WATER, Surface.FARM: "#e6e2bf",
     Surface.FLOWERS: "#dcbfae", Surface.CONCRETE: "#e6e0d4", Surface.WASTE: "#e4dcc4", Surface.CEMETERY: "#cddab8",
-    Surface.BALLAST: "#d8cdbd",
+    Surface.BALLAST: "#d8cdbd", Surface.SETTS: "#fbf3e2", Surface.PEBBLES: "#fbf3e2",
 }  # fmt: skip
 # From the least to the most important, so that the avenues are drawn over the alleys.
 _WAYS = [

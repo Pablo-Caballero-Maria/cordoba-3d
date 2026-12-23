@@ -8,7 +8,11 @@ export type Owner = [ref: string, use: string, year: number, homes: number, floo
 export interface TileMeta {
   owners: Owner[];
   names: string[];
+  signs?: string[];
 }
+
+/** Bytes per building in `ownerLook`: wall, material, trim, plinth, door, terraces, metal and traits. */
+export const LOOK = 16;
 
 /** Bytes per volume in `volumeHead`: floors, style, cover, seed, rings and whether it floats. */
 export const HEAD = 6;
@@ -24,6 +28,17 @@ export interface TileArrays {
   ringLength: Uint16Array;
   ringPlan: Int16Array;
   wallHidden: Uint8Array;
+  /** What each wall looks at (Face). */
+  wallFace: Uint8Array;
+  ownerLook: Uint8Array;
+  /** Portals: the first corner of their wall in `ringPlan`, units along it, number and street. */
+  doorCorner: Uint32Array;
+  doorAt: Uint16Array;
+  doorNumber: Uint16Array;
+  doorStreet: Uint16Array;
+  signCorner: Uint32Array;
+  signAt: Uint16Array;
+  signTrade: Uint8Array;
   roofCount: Uint16Array;
   roofPlan: Int16Array;
   roofHeight: Uint16Array;
@@ -31,7 +46,8 @@ export interface TileArrays {
   areaHead: Uint8Array;
   areaRing: Uint16Array;
   areaPlan: Int16Array;
-  /** Per street: way, width in fifths of a metre, lanes and flags (1 one way, 2 cobbled, 4 bridge). */
+  /** Per street: way, width in fifths of a metre, lanes and flags (1 one way, 2 cobbled, 4 bridge, and
+   *  from the fourth bit on, the paving). */
   streetHead: Uint8Array;
   streetName: Uint16Array;
   streetLength: Uint16Array;
@@ -61,6 +77,15 @@ const EMPTY: TileArrays = {
   ringLength: new Uint16Array(0),
   ringPlan: new Int16Array(0),
   wallHidden: new Uint8Array(0),
+  wallFace: new Uint8Array(0),
+  ownerLook: new Uint8Array(0),
+  doorCorner: new Uint32Array(0),
+  doorAt: new Uint16Array(0),
+  doorNumber: new Uint16Array(0),
+  doorStreet: new Uint16Array(0),
+  signCorner: new Uint32Array(0),
+  signAt: new Uint16Array(0),
+  signTrade: new Uint8Array(0),
   roofCount: new Uint16Array(0),
   roofPlan: new Int16Array(0),
   roofHeight: new Uint16Array(0),

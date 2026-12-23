@@ -19,6 +19,7 @@ from .buildings import City, Volume
 from .config import TILE, tile_box, to_local
 from .grids import Heights
 from .ground import Area, Bridge, Fence, Street
+from .looks import usual
 from .network import Network
 from .osm import polygons
 from .props import Prop
@@ -95,10 +96,13 @@ def terrain(frame: Frame, heights: Heights) -> dict[str, np.ndarray]:
 
 def buildings(frame: Frame, city: City, members: list[Volume]) -> tuple[dict[str, np.ndarray], list]:
     owners: dict[int, int] = {}
+    main: dict[int, Volume] = {}
     head, tints, spans, rings, plans, hidden = [], [], [], [], [], []
     roof_counts, roof_plan, roof_height, roof_faces = [], [], [], []
     for volume in members:
         owner = owners.setdefault(volume.owner, len(owners))
+        if owner not in main or volume.polygon.area > main[owner].polygon.area:
+            main[owner] = volume
         lines = [np.asarray(r.coords)[:-1] for r in (volume.polygon.exterior, *volume.polygon.interiors)]
         spans.append((owner, volume.base, volume.top, volume.ground))
         head.append(
@@ -130,6 +134,10 @@ def buildings(frame: Frame, city: City, members: list[Volume]) -> tuple[dict[str
     if not members:
         return {}, []
     span = np.array(spans)
+    looks = b"".join(
+        (city.owners[i].look or usual(main[at].style, main[at].seed, main[at].floors)).pack()
+        for at, i in enumerate(owners)
+    )
     records = [[o.ref, o.use, o.year, o.dwellings, o.floors, o.name] for o in (city.owners[i] for i in owners)]
     return {
         "volumeOwner": span[:, 0].astype(np.uint16),
@@ -141,11 +149,51 @@ def buildings(frame: Frame, city: City, members: list[Volume]) -> tuple[dict[str
         "ringLength": np.array(rings, dtype=np.uint16),
         "ringPlan": np.concatenate(plans).ravel(),
         "wallHidden": np.concatenate(hidden).astype(np.uint8),
+        "wallFace": np.concatenate([line for v in members for line in _faces(v)]).astype(np.uint8),
+        "ownerLook": np.frombuffer(looks, dtype=np.uint8),
         "roofCount": np.array(roof_counts, dtype=np.uint16).ravel(),
         "roofPlan": _join([p.ravel() for p in roof_plan], np.int16),
         "roofHeight": _join(roof_height, np.uint16),
         "roofFace": _join(roof_faces, np.uint16),
     }, records
+
+
+def _faces(volume: Volume) -> list[np.ndarray]:
+    """What every wall of a volume looks at, ring by ring."""
+    rings = (volume.polygon.exterior, *volume.polygon.interiors)
+    return volume.faces or [np.zeros(len(ring.coords) - 1, dtype=np.uint8) for ring in rings]
+
+
+def openings(members: list[Volume], names: list[str]) -> tuple[dict[str, np.ndarray], list[str]]:
+    """The portals and the signs: the wall they are on (the number of its first corner in `ringPlan`), where they are
+    along it and what they say. The streets of the portals are added to `names`."""
+    known = {name: i for i, name in enumerate(names)}
+    doors, signs, texts = [], [], []
+    first = 0
+    for volume in members:
+        starts = []
+        for ring in (volume.polygon.exterior, *volume.polygon.interiors):
+            starts.append(first)
+            first += len(ring.coords) - 1
+        for door in volume.doors:
+            if door.text not in known:
+                known[door.text] = len(names)
+                names.append(door.text)
+            doors.append((starts[door.ring] + door.corner, door.along / UNIT, door.number, known[door.text]))
+        for sign in volume.signs:
+            signs.append((starts[sign.ring] + sign.corner, sign.along / UNIT, sign.trade))
+            texts.append(sign.text)
+    door = np.round(np.array(doors).reshape(-1, 4))
+    sign = np.round(np.array(signs).reshape(-1, 3))
+    return {
+        "doorCorner": door[:, 0].astype(np.uint32),
+        "doorAt": door[:, 1].astype(np.uint16),
+        "doorNumber": door[:, 2].astype(np.uint16),
+        "doorStreet": door[:, 3].astype(np.uint16),
+        "signCorner": sign[:, 0].astype(np.uint32),
+        "signAt": sign[:, 1].astype(np.uint16),
+        "signTrade": sign[:, 2].astype(np.uint8),
+    }, texts
 
 
 def areas(frame: Frame, members: list[Area]) -> dict[str, np.ndarray]:
@@ -177,7 +225,7 @@ def streets(frame: Frame, members: list[Street]) -> tuple[dict[str, np.ndarray],
             if piece.geom_type != "LineString" or piece.length < 0.5:
                 continue
             points = np.asarray(piece.simplify(0.08).coords)
-            flags = (street.oneway != 0) | street.cobbled << 1 | street.bridge << 2
+            flags = (street.oneway != 0) | street.cobbled << 1 | street.bridge << 2 | street.paving << 3
             head.append((street.way, min(round(street.width * 5), 255), min(street.lanes, 255), int(flags)))
             labels.append(names.setdefault(street.name, len(names)))
             lengths.append(len(points))

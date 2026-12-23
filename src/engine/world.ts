@@ -28,13 +28,14 @@ import { TERRAIN_SIDE, TERRAIN_STEP, TILE_SIZE, UNIT, tileKey } from "@/lib/worl
 import { load } from "@/lib/world/format";
 import type { LoadedTile } from "@/worker/api";
 import type { WorldClient } from "@/worker/client";
-import { createFacadeMaterial, type TilePicture } from "./materials/facade";
+import { createFacadeMaterial, looksTexture, type TilePicture } from "./materials/facade";
 import {
   createGroundMaterial,
   createGroundUniforms,
   createLandscapeMaterial,
   type GroundUniforms,
 } from "./materials/ground";
+import { createLibrary, loadLibrary } from "./materials/library";
 import type { SharedUniforms } from "./materials/shared";
 import { createWaterMaterial } from "./materials/water";
 
@@ -46,11 +47,20 @@ export interface Quality {
   /** Pixels of the sharp ground that follows the player and of a tile's. */
   windowPixels: number;
   tilePixels: number;
+  /** Pixels of each map of shadows; 0 to do without them. */
   shadows: number;
+  /** How many points tell how closed each corner is: 0 to do without the last stage of the image. */
+  shade: number;
   trees: number;
+  /** Share of the usual distance at which street furniture and parked cars are drawn. */
+  props: number;
   cars: number;
   people: number;
   pixelRatio: number;
+  /** Pixels of the photographed materials; 0 to do without them. */
+  materials: 0 | 512 | 1024;
+  /** Metres around the player where balconies, grilles and signs are modelled. */
+  detail: number;
 }
 
 export interface TileView {
@@ -59,6 +69,7 @@ export interface TileView {
   data: LoadedTile;
   group: Group;
   picture: TilePicture;
+  looks: Texture;
   materials: MeshStandardMaterial[];
   painted: "" | GroundMode | "painting";
 }
@@ -90,6 +101,8 @@ export function solidGeometry(mesh: MeshArrays): BufferGeometry {
   geometry.setAttribute("facade", new BufferAttribute(mesh.facade, 4));
   geometry.setAttribute("look", new BufferAttribute(mesh.look, 4));
   geometry.setAttribute("tint", new BufferAttribute(mesh.tint, 4));
+  geometry.setAttribute("grid", new BufferAttribute(mesh.grid, 4));
+  geometry.setAttribute("owner", new BufferAttribute(mesh.owner, 1));
   geometry.setIndex(new BufferAttribute(mesh.index, 1));
   return geometry;
 }
@@ -104,6 +117,7 @@ export class World {
   private readonly failed = new Map<string, number>();
   private readonly known: Set<string>;
   private readonly grid = createTerrainGrid();
+  readonly library = createLibrary();
   private readonly ground: GroundUniforms;
   private readonly water: MeshStandardMaterial;
   private readonly landscapeMaterials: MeshStandardMaterial[] = [];
@@ -195,6 +209,16 @@ export class World {
     await Promise.allSettled(jobs);
   }
 
+  /** The photographed materials of walls and ground. */
+  async loadMaterials(): Promise<void> {
+    const { materials } = this.quality;
+    if (materials) await loadLibrary(this.library, this.client, materials, this.anisotropy);
+  }
+
+  private get rich(): boolean {
+    return this.quality.materials > 0;
+  }
+
   /** How lit the streets are at night. */
   async loadLights(): Promise<void> {
     const { city } = this.info;
@@ -209,7 +233,7 @@ export class World {
   /** A rough ground under every tile, seen until the good one loads. */
   private spreadPlain(): void {
     const picture: TilePicture = { uTileMap: { value: null }, uTileBox: { value: new Vector4(0, 0, 1, 0) } };
-    this.plainMaterial = createGroundMaterial(this.shared, this.ground, picture);
+    this.plainMaterial = createGroundMaterial(this.shared, this.ground, picture, this.library, false);
     for (const [col, row] of this.info.tiles) {
       const mesh = new Mesh(this.plainGeometry(col, row), this.plainMaterial);
       mesh.position.set(col * TILE_SIZE, 0, row * TILE_SIZE);
@@ -282,7 +306,8 @@ export class World {
   }
 
   /** How much of what surrounds a point is on the scene, 0 to 1. */
-  readiness(focus: { x: number; z: number }, reach = 420): number {
+  readiness(focus: { x: number; z: number }): number {
+    const reach = Math.min(420, this.quality.near);
     const near = this.info.tiles.filter(([col, row]) => distanceToTile(focus, col, row) < reach);
     if (!near.length) return 1;
     return near.filter(([col, row]) => this.tiles.has(tileKey(col, row))).length / near.length;
@@ -318,8 +343,16 @@ export class World {
       uTileMap: { value: null },
       uTileBox: { value: new Vector4(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, 0) },
     };
-    const groundMaterial = createGroundMaterial(this.shared, this.ground, picture);
-    const facade = createFacadeMaterial(this.shared, picture);
+    const { library, rich } = this;
+    const looks = looksTexture(data.looks);
+    const groundMaterial = createGroundMaterial(this.shared, this.ground, picture, library, rich);
+    const facade = createFacadeMaterial(this.shared, {
+      library,
+      rich,
+      detail: this.quality.detail,
+      picture,
+      looks,
+    });
     const terrain = new Mesh(terrainGeometry(this.grid, data), groundMaterial);
     terrain.receiveShadow = true;
     group.add(terrain);
@@ -357,6 +390,7 @@ export class World {
       data,
       group,
       picture,
+      looks,
       materials: [groundMaterial, facade],
       painted: "",
     };
@@ -411,12 +445,27 @@ export class World {
     const mode = this.mode;
     const x = Math.round(focus.x / 8) * 8;
     const z = Math.round(focus.z / 8) * 8;
-    this.client
-      .paint({ x: x - size / 2, z: z - size / 2, size }, this.quality.windowPixels, mode, fine)
-      .then((picture) => {
-        if (this.disposed) return picture.close();
+    const patch = { x: x - size / 2, z: z - size / 2, size };
+    const { windowPixels } = this.quality;
+    Promise.all([
+      this.client.paint(patch, windowPixels, mode, fine),
+      this.rich ? this.client.paintStuff(patch, windowPixels / 2) : null,
+    ])
+      .then(([picture, stuff]) => {
+        if (this.disposed) {
+          stuff?.close();
+          return picture.close();
+        }
         this.ground.uWindowMap.value?.dispose();
         this.ground.uWindowMap.value = groundTexture(picture, this.anisotropy);
+        if (stuff) {
+          this.ground.uWindowStuff.value?.dispose();
+          const texture = groundTexture(stuff, 1);
+          texture.colorSpace = NoColorSpace;
+          texture.generateMipmaps = false;
+          texture.minFilter = LinearFilter;
+          this.ground.uWindowStuff.value = texture;
+        }
         this.ground.uWindow.value.set(x - size / 2, z - size / 2, size, 1);
         Object.assign(window, { x, z, mode, size });
       })
@@ -433,6 +482,7 @@ export class World {
       if (child instanceof Mesh) (child.geometry as BufferGeometry).dispose();
     });
     for (const material of view.materials) material.dispose();
+    view.looks.dispose();
     this.onChange?.();
   }
 
@@ -442,6 +492,9 @@ export class World {
     for (const material of this.landscapeMaterials) material.dispose();
     this.ground.uOverview.value?.dispose();
     this.ground.uWindowMap.value?.dispose();
+    this.ground.uWindowStuff.value?.dispose();
+    this.library.uColours.value.dispose();
+    this.library.uReliefs.value.dispose();
     this.shared.uLights.value?.dispose();
     this.plainMaterial?.dispose();
     for (const mesh of this.plain.values()) mesh.geometry.dispose();

@@ -20,6 +20,15 @@ REPLACED = {
     "albolafia": 249905651,
     "triunfo-puente": 568522401,
     "gran-capitan": 568525537,
+    # src/engine/landmarks/churches.ts
+    "iglesia-san-lorenzo": 96116159,
+    "iglesia-santa-marina": 96804854,
+    "iglesia-san-miguel": 89976365,
+    "iglesia-san-nicolas": 96273338,
+    "iglesia-san-pablo": 551114844,
+    "iglesia-magdalena": 96639438,
+    "iglesia-san-pedro": 20017709,
+    "iglesia-santiago": 87051385,
 }
 # Those that only need their outline: what is around stays.
 OUTLINED = {
@@ -36,6 +45,7 @@ OUTLINED = {
     "corredera": 35061457,
     "arcangel": 1407255,
     "alminar-san-juan": 283000902,
+    "alcazar": 19024092,
 }
 POINTS = {
     "cristo-faroles": 11672285071,
@@ -71,6 +81,12 @@ def handmade_ground(osm: Osm) -> shapely.Geometry:
     """Where the ordinary buildings must not be drawn."""
     shapes = [f.shape for key in REPLACED.values() if (f := _by_id(osm.areas, key))]
     return shapely.union_all([*shapes, BELL_TOWER])
+
+
+def gates(osm: Osm) -> shapely.Geometry:
+    """Where the city's walls give way to a gate of the game."""
+    gate = _by_id(osm.nodes, POINTS["puerta-almodovar"])
+    return gate.shape.buffer(7.2) if gate else shapely.Point()
 
 
 def spans(osm: Osm) -> list[Span]:

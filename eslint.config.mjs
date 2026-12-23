@@ -26,6 +26,8 @@ export default defineConfig([
       ],
     },
   },
+  // The scripts are used from the terminal and say what they do.
+  { files: ["scripts/**"], rules: { "no-console": "off" } },
   globalIgnores([
     ".next/**",
     "next-env.d.ts",

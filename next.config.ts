@@ -12,8 +12,8 @@ import { deploymentOptions, securityHeaders, type SecurityOptions } from "./src/
 /** What the game needs on top of the base policy. */
 const SITE_SECURITY: SecurityOptions = {
   extra: {
-    // Pictures of the monuments, and the national orthophoto the workers download.
-    "img-src": ["https://upload.wikimedia.org", "https://thumb.wikimedia.org"],
+    // Pictures of the monuments and of the façades, and the national orthophoto the workers download.
+    "img-src": ["https://upload.wikimedia.org", "https://thumb.wikimedia.org", "https://ovc.catastro.meh.es"],
     "connect-src": ["https://www.ign.es", "https://api.open-meteo.com", "blob:"],
     "worker-src": ["blob:"],
   },

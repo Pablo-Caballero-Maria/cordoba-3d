@@ -20,17 +20,18 @@
 
 [**Jugar ahora**](https://cordoba-3d-nine.vercel.app) · [Registro de cambios](CHANGELOG.md)
 
-<img src="docs/img/puente.webp" alt="Un personaje cruza el Puente Romano hacia la Puerta del Puente y la Mezquita-Catedral" width="820">
+<img src="docs/img/barrio.webp" alt="La plaza de San Lorenzo al atardecer, con la iglesia, su rosetón, la fuente y los vecinos" width="820">
 
 </div>
 
-Cada edificio está donde está y mide lo que mide: la planta, los pisos, el uso y el año salen del Catastro, y las
-alturas, del LiDAR del IGN. Un _pipeline_ en Python convierte seis fuentes abiertas en teselas binarias, y la web
-las dibuja con three.js. Las fachadas, en cambio, son una **recreación** a partir de esos datos, no una copia.
+Cada edificio está donde está y mide lo que mide: la planta, los pisos, el uso, el año y los portales salen del
+Catastro, y las alturas, del LiDAR del IGN. En el centro, además, cada fachada lleva los colores, el material y los
+balcones que se ven en su fotografía oficial. Un _pipeline_ en Python convierte todo eso en teselas binarias, y la web
+las dibuja con three.js.
 
-| Edificios | Árboles | Lugares que descubrir | Rutas | Superficie                                         |
-| :-------: | :-----: | :-------------------: | :---: | :------------------------------------------------- |
-|  23 618   | 75 988  |          330          |   9   | 9 × 8 km de ciudad, más Medina Azahara y la sierra |
+| Edificios | Con los colores de su foto | Portales con número | Árboles | Lugares que descubrir | Superficie                                         |
+| :-------: | :------------------------: | :-----------------: | :-----: | :-------------------: | :------------------------------------------------- |
+|  23 610   |           6 418            |       21 972        | 75 877  |          330          | 9 × 8 km de ciudad, más Medina Azahara y la sierra |
 
 ## Qué se puede hacer
 
@@ -38,14 +39,17 @@ las dibuja con three.js. Las fachadas, en cambio, son una **recreación** a part
 - **Entrar en la Mezquita** por la Puerta del Perdón o el Postigo de los Deanes: el patio, la sala de columnas y el mihrab.
 - **Descubrir** monumentos, patios, tabernas, puentes y museos, con su texto y sus fotos de Wikipedia y Commons.
 - **Seguir rutas** guiadas, ganar puntos y subir de rango.
-- **Tocar cualquier edificio** para saber de qué año es, cuántas plantas tiene y para qué se usa.
+- **Tocar cualquier edificio** para saber de qué año es, cuántas plantas tiene, para qué se usa y cómo es en la
+  fotografía del Catastro.
 - **Ver la ciudad de ahora**: el sol en su sitio, el tiempo que hace y los autobuses según su horario.
 - **Buscar** una calle o un lugar e ir hasta él, hacer fotos y compartir una vista con un enlace.
 - **Jugar sin conexión** en las zonas que ya se han visitado, y guardar la partida en una cuenta opcional.
 
-|                                 La sala de columnas                                  |                              A vista de dron                              |                                El mapa                                |
-| :----------------------------------------------------------------------------------: | :-----------------------------------------------------------------------: | :-------------------------------------------------------------------: |
-| ![Las arcadas rojas y blancas de la Mezquita ante el mihrab](docs/img/mezquita.webp) | ![El Puente Romano y el casco histórico al atardecer](docs/img/dron.webp) | ![El plano de la ciudad con los lugares marcados](docs/img/mapa.webp) |
+|                                El Puente Romano                                |                                 La sala de columnas                                  |
+| :----------------------------------------------------------------------------: | :----------------------------------------------------------------------------------: |
+| ![Un personaje cruza el Puente Romano hacia la Mezquita](docs/img/puente.webp) | ![Las arcadas rojas y blancas de la Mezquita ante el mihrab](docs/img/mezquita.webp) |
+|                              **A vista de dron**                               |                                     **El mapa**                                      |
+|   ![El Puente Romano y el casco histórico al atardecer](docs/img/dron.webp)    |        ![El plano de la ciudad con los lugares marcados](docs/img/mapa.webp)         |
 
 ## Puesta en marcha
 
@@ -81,6 +85,9 @@ Los tests de extremo a extremo usan el Chromium de Playwright; `PW_EXECUTABLE_PA
 ```
 pipeline/          Python: descarga las fuentes y escribe public/world
 public/world/      La ciudad: teselas de 500 m, fotos aéreas, calles, lugares y autobuses
+public/materials/  Cal, ladrillo, piedra, tejas, adoquines y hojas
+public/people/     Los peatones y sus movimientos
+scripts/           Prepara los peatones a partir de la biblioteca original
 src/
   app/             Páginas, API, manifiesto y service worker de Next.js
   components/      Interfaz en React: game, hud, panels, layout, ui
@@ -107,14 +114,17 @@ ejecuta en el servidor.
 
 ## Licencia y atribuciones
 
-El código tiene licencia [MIT](LICENSE). Los datos de `public/world` **no**: conservan la licencia de sus fuentes.
+El código tiene licencia [MIT](LICENSE). Lo que hay en `public/world`, `public/materials` y `public/people` **no**:
+conserva la licencia de sus fuentes.
 
-- Edificios: Dirección General del Catastro.
+- Edificios, portales y colores de las fachadas: Dirección General del Catastro.
 - Ortofoto, relieve y alturas: Instituto Geográfico Nacional, CC BY 4.0 [scne.es](https://www.scne.es).
 - Calles, parques y mobiliario: © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL.
 - Lugares: [datos abiertos del Ayuntamiento de Córdoba](https://datosabiertos.cordoba.es).
 - Autobuses: AUCORSA, a través de [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-2713).
 - Textos y fotos: Wikidata (CC0), Wikipedia y Wikimedia Commons (cada foto, con su licencia).
 - El tiempo: [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+- Materiales: [Poly Haven](https://polyhaven.com), CC0. Las hojas de los árboles están dibujadas para el proyecto.
+- Peatones: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), [MIT](public/people/LICENSE.txt).
 
 Ninguna de estas entidades participa en el proyecto ni lo respalda.

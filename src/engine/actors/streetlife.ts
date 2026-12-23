@@ -6,9 +6,9 @@ import type { Network } from "@/lib/world/network";
 import { Way } from "@/lib/world/styles";
 import type { Bus } from "@/lib/game/transit";
 import type { Collision } from "../collision";
-import type { SharedUniforms } from "../materials/shared";
-import { Crowd, randomClothes } from "./figure";
-import { BUS, PAINTS, VEHICLES, createFleet } from "./vehicles";
+import { poseAt } from "@/lib/world/people";
+import { Crowd, type Cast } from "./people";
+import { BUS, FAR_VEHICLE, PAINTS, VEHICLES, createFleet } from "./vehicles";
 
 interface Walker {
   edge: number;
@@ -59,6 +59,9 @@ const EAST = new Vector3(1, 0, 0);
 
 abstract class Movers<T extends Walker> {
   protected readonly items: T[] = [];
+  /** False when the player has just appeared here: then anyone can be anywhere, also in front of their eyes. */
+  private settled = false;
+  private readonly last = new Vector3(1e9, 0, 0);
 
   constructor(
     protected readonly network: Network,
@@ -73,8 +76,15 @@ abstract class Movers<T extends Walker> {
   protected abstract weight(way: number): number;
   protected abstract settle(item: T, width: number, oneway: boolean): void;
 
-  /** Puts someone on a street around the player; far from their eyes unless the scene has just started. */
-  protected spawn(item: T, focus: Vector3, nearby: boolean): void {
+  /** Call it at the start of every frame. */
+  protected notice(focus: Vector3): void {
+    this.settled = this.last.distanceTo(focus) < 40;
+    this.last.copy(focus);
+    if (!this.settled) for (const item of this.items) item.alive = false;
+  }
+
+  /** Puts someone on a street around the player; far from their eyes unless the player has just arrived. */
+  protected spawn(item: T, focus: Vector3): void {
     const edges = this.network.around(focus.x, focus.z, this.reach);
     for (let attempt = 0; attempt < 6 && edges.length; attempt++) {
       const edge = edges[Math.floor(Math.random() * edges.length)];
@@ -86,7 +96,7 @@ abstract class Movers<T extends Walker> {
       this.settle(item, width, oneway);
       const spot = this.network.spot(edge, item.forward, item.along, item.side);
       const gap = Math.hypot(spot.x - focus.x, spot.z - focus.z);
-      if (gap > this.reach || (!nearby && gap < this.reach * 0.55)) continue;
+      if (gap > this.reach || (this.settled && gap < this.reach * 0.55)) continue;
       Object.assign(item, spot);
       item.y = this.collision.floorAt(spot.x, spot.z, this.collision.terrainAt(spot.x, spot.z) + 9);
       item.alive = true;
@@ -128,11 +138,13 @@ export class Traffic extends Movers<Driver> {
   private readonly tilt = new Quaternion();
   private readonly one = new Vector3(1, 1, 1);
   private readonly spot = new Vector3();
-  private started = false;
 
   constructor(network: Network, collision: Collision, paint: MeshStandardMaterial, size: number) {
     super(network, collision, 420, size);
-    this.fleets = [0, 1, 2].map((shape) => createFleet(VEHICLES[shape], size, paint));
+    // The three shapes from near, and then the same three from afar.
+    this.fleets = [false, true].flatMap((far) =>
+      [0, 1, 2].map((shape) => createFleet(VEHICLES[shape], size, paint, far)),
+    );
     this.group.add(...this.fleets);
   }
 
@@ -165,12 +177,13 @@ export class Traffic extends Movers<Driver> {
   }
 
   update(focus: Vector3, dt: number, share: number): void {
-    const counts = [0, 0, 0];
+    this.notice(focus);
+    const counts = this.fleets.map(() => 0);
     const active = Math.round(this.items.length * share);
     this.items.forEach((driver, i) => {
       if (i >= active) return;
       if (!driver.alive || Math.hypot(driver.x - focus.x, driver.z - focus.z) > this.reach * 1.15) {
-        this.spawn(driver, focus, !this.started);
+        this.spawn(driver, focus);
         if (!driver.alive) return;
       }
       const limit = (SPEEDS[this.network.edges[driver.edge].way] ?? 6) * driver.pace;
@@ -186,12 +199,12 @@ export class Traffic extends Movers<Driver> {
       driver.pitch = lerp(driver.pitch, clamp((back - front) / 2.6, -0.4, 0.4), 1 - Math.exp(-dt * 8));
       this.turn.setFromAxisAngle(UP, driver.heading).multiply(this.tilt.setFromAxisAngle(EAST, driver.pitch));
       this.matrix.compose(this.spot.set(driver.x, driver.y, driver.z), this.turn, this.one);
-      const fleet = this.fleets[driver.shape];
-      fleet.setMatrixAt(counts[driver.shape], this.matrix);
-      fleet.setColorAt(counts[driver.shape], PAINT.set(driver.colour));
-      counts[driver.shape] += 1;
+      const far = this.spot.distanceToSquared(focus) > FAR_VEHICLE ** 2;
+      const shape = driver.shape + (far ? 3 : 0);
+      this.fleets[shape].setMatrixAt(counts[shape], this.matrix);
+      this.fleets[shape].setColorAt(counts[shape], PAINT.set(driver.colour));
+      counts[shape] += 1;
     });
-    this.started = true;
     this.fleets.forEach((fleet, shape) => {
       fleet.count = counts[shape];
       fleet.instanceMatrix.needsUpdate = true;
@@ -224,20 +237,34 @@ export class Traffic extends Movers<Driver> {
 
 const PAINT = new Color();
 
-export class Passers extends Movers<Walker> {
-  readonly crowd: Crowd;
-  private started = false;
+interface Passer extends Walker {
+  who: number;
+  /** Who stops to talk has someone in front. */
+  talking: boolean;
+}
 
-  constructor(network: Network, collision: Collision, shared: SharedUniforms, size: number) {
+/** One out of every so many is stopped, talking to the next one. */
+const TALKERS = 9;
+
+export class Passers extends Movers<Passer> {
+  readonly crowd: Crowd;
+
+  constructor(
+    network: Network,
+    collision: Collision,
+    private readonly cast: Cast,
+    size: number,
+    near: number,
+  ) {
     super(network, collision, 130, size);
-    this.crowd = new Crowd(size, shared);
-    for (let i = 0; i < size; i++) this.crowd.dress(i, randomClothes());
+    this.crowd = new Crowd(cast, Math.ceil(size / 16) + 8, near);
   }
 
-  protected create(i: number): Walker {
+  protected create(i: number): Passer {
     return {
-      edge: 0, forward: true, along: 0, side: 0, pace: 0.95 + hash(i) * 0.7, phase: hash(i * 5) * 6, x: 0, y: 0, z: 0,
-      heading: 0, size: 0.88 + hash(i * 2.3) * 0.2, alive: false,
+      edge: 0, forward: true, along: 0, side: 0, pace: 0.95 + hash(i) * 0.6, phase: hash(i * 5) * 9, x: 0, y: 0, z: 0,
+      heading: 0, size: 0.95 + hash(i * 2.3) * 0.09, alive: false, who: Math.floor(hash(i * 9.1 + 3) * 16),
+      talking: i % TALKERS < 2,
     }; // prettier-ignore
   }
 
@@ -245,31 +272,49 @@ export class Passers extends Movers<Walker> {
     return WALKERS[way] ?? 0.05;
   }
 
-  protected settle(walker: Walker, width: number): void {
+  protected settle(walker: Passer, width: number): void {
     // On a street with cars, along the walls; on a pedestrian one, anywhere.
     const way = this.network.edges[walker.edge].way;
     const edge = Math.max(width / 2 - 0.45, 0.2);
     const luck = Math.random() * 2 - 1;
-    walker.side =
-      way >= Way.Primary && way <= Way.Residential ? Math.sign(luck) * (width / 2 + 0.7) : luck * edge;
+    if (way >= Way.Primary && way <= Way.Residential) walker.side = Math.sign(luck) * (width / 2 + 0.7);
+    // Who stops does it out of the way.
+    else walker.side = walker.talking ? Math.sign(luck) * edge * 0.8 : luck * edge;
   }
 
-  update(focus: Vector3, dt: number, share: number): void {
+  /** Nobody walks through the `eye` of the camera. */
+  update(focus: Vector3, dt: number, share: number, eye: Vector3): void {
+    if (!this.cast.people.length) return;
+    this.notice(focus);
     const active = Math.round(this.items.length * share);
-    let shown = 0;
     this.items.forEach((walker, i) => {
       if (i >= active) return;
+      const { moves } = this.cast.people[walker.who];
+      const second = walker.talking && i % TALKERS === 1;
       if (!walker.alive || Math.hypot(walker.x - focus.x, walker.z - focus.z) > this.reach * 1.15) {
-        this.spawn(walker, focus, !this.started);
+        const first = this.items[i - 1];
+        if (!second) this.spawn(walker, focus);
+        else if (first.alive) {
+          walker.alive = true;
+          walker.x = first.x + Math.sin(first.heading) * 0.95;
+          walker.z = first.z + Math.cos(first.heading) * 0.95;
+          walker.y = first.y;
+        }
         if (!walker.alive) return;
       }
-      this.advance(walker, walker.pace * dt, dt);
+      if (!walker.talking) this.advance(walker, walker.pace * dt, dt);
+      else if (second) {
+        const first = this.items[i - 1];
+        walker.alive = first.alive && Math.hypot(first.x - walker.x, first.z - walker.z) < 3;
+        walker.heading = Math.atan2(first.x - walker.x, first.z - walker.z);
+        first.heading = walker.heading + Math.PI;
+      }
       // They step aside when the player comes too close.
       const [dx, dz] = [walker.x - focus.x, walker.z - focus.z];
       const gap = Math.hypot(dx, dz);
-      if (gap < 0.8 && gap > 0.01 && Math.abs(walker.y - focus.y) < 2) {
-        walker.x += (dx / gap) * (0.8 - gap);
-        walker.z += (dz / gap) * (0.8 - gap);
+      if (gap < 0.7 && gap > 0.01 && Math.abs(walker.y - focus.y) < 2) {
+        walker.x += (dx / gap) * (0.7 - gap);
+        walker.z += (dz / gap) * (0.7 - gap);
       }
       this.collision.push(walker, 0.25, walker.y, walker.y + 1.7);
       walker.y = lerp(
@@ -277,12 +322,13 @@ export class Passers extends Movers<Walker> {
         this.collision.floorAt(walker.x, walker.z, walker.y + 0.3),
         1 - Math.exp(-dt * 14),
       );
-      walker.phase += walker.pace * dt * 4.1;
-      this.crowd.place(shown, walker.x, walker.y, walker.z, walker.heading, walker.phase, 0.72, walker.size);
-      shown += 1;
+      // The feet go as fast as the street under them.
+      walker.phase += walker.talking ? dt : (dt * walker.pace) / (moves.walk.speed * walker.size);
+      const move = !walker.talking ? moves.walk : Math.floor(walker.phase / 9) % 2 ? moves.idle : moves.talk;
+      const seen = Math.hypot(walker.x - eye.x, walker.y + 1 - eye.y, walker.z - eye.z);
+      if (seen > 1.3) this.crowd.add(walker.who, walker, poseAt(move, walker.phase), seen);
     });
-    this.started = true;
-    this.crowd.show(shown);
+    this.crowd.finish();
   }
 
   dispose(): void {

@@ -1,10 +1,12 @@
 /**
- * The ground's material. It mixes three pictures, from coarse to fine: the photo of the whole city, the
- * picture of the tile and the sharp one that follows the player.
+ * The ground's material. Its colour comes from three pictures, from coarse to fine: the photo of the whole
+ * city, the picture of the tile and the sharp one that follows the player. Around the player, one more says
+ * what it is made of (lib/world/stuff.ts), and the photographed materials give it grain and relief.
  */
 import { MeshStandardMaterial, Vector3, Vector4, type IUniform, type Texture } from "three";
 
 import type { TilePicture } from "./facade";
+import { layer, STUFF, type LibraryUniforms } from "./library";
 import { LAMPLIGHT, NOISE, patchShader, type SharedUniforms } from "./shared";
 
 export interface GroundUniforms extends Record<string, IUniform> {
@@ -12,6 +14,7 @@ export interface GroundUniforms extends Record<string, IUniform> {
   /** x, z, width and depth of the overview. */
   uCity: IUniform<Vector4>;
   uWindowMap: IUniform<Texture | null>;
+  uWindowStuff: IUniform<Texture | null>;
   /** x, z and side of the sharp picture, and whether there is one. */
   uWindow: IUniform<Vector4>;
 }
@@ -20,16 +23,21 @@ export const createGroundUniforms = (city: Vector4): GroundUniforms => ({
   uOverview: { value: null },
   uCity: { value: city },
   uWindowMap: { value: null },
+  uWindowStuff: { value: null },
   uWindow: { value: new Vector4(0, 0, 1, 0) },
 });
 
 const FRAGMENT_HEAD = /* glsl */ `
-uniform sampler2D uOverview, uTileMap, uWindowMap;
+uniform sampler2D uOverview, uTileMap, uWindowMap, uWindowStuff;
 uniform vec4 uCity, uTileBox, uWindow;
-uniform float uWet, uPhoto, uNight;
+uniform float uWet, uPhoto, uNight, uTime;
 varying vec3 vPlace;
 ${NOISE}
 ${LAMPLIGHT}
+${STUFF}
+const int GROUNDS[8] = int[](${["earth", "asphalt", "slabs", "setts", "grass", "pebbles", "gravel", "paving"]
+  .map((name) => layer(name as Parameters<typeof layer>[0]))
+  .join(", ")});
 `;
 
 const COLOUR = /* glsl */ `
@@ -49,13 +57,40 @@ const COLOUR = /* glsl */ `
     vec3 earth = mix(vec3(0.23, 0.2, 0.13), vec3(0.15, 0.19, 0.075), smoothstep(-0.012, 0.012, ground.g - ground.r));
     ground = mix(earth * (0.72 + light * 3.0), ground, smoothstep(0.035, 0.12, light));
   }
-  // Grain that only shows up close, stronger on plants than on paving.
+  // The substance: grain that only shows up close, and relief.
   float pixel = max(length(dFdx(spot)), length(dFdy(spot)));
   float close = 1.0 - smoothstep(0.04, 0.35, pixel);
   float plants = smoothstep(0.0, 0.05, ground.g - max(ground.r * 0.97, ground.b));
+  vec2 tilt = vec2(0.0);
+  float gritty = 0.97;
+  #ifdef RICH
+  vec3 code = texture2D(uWindowStuff, clamp(q, 0.0, 1.0)).rgb * step(0.02, min(rim.x, rim.y)) * uWindow.w;
+  int kind = int(step(0.5, code.r) + 2.0 * step(0.5, code.g) + 4.0 * step(0.5, code.b));
+  if (kind == 0 && plants > 0.5) kind = 4;
+  if (pixel < 0.6 && uPhoto < 0.5) {
+    // Every few metres the material is taken from another place, or its repetition shows on wide ground.
+    vec2 shift = kind == 0 || kind == 1 || kind == 4 || kind == 6 ? vec2(noise2(spot * 0.07), noise2(spot * 0.07 + 31.0)) * 9.0 : vec2(0.0);
+    vec2 dx = dFdx(spot), dy = dFdy(spot);
+    Stuff grain = stuff(GROUNDS[kind], spot + shift, dx, dy);
+    float share = 1.0 - smoothstep(0.25, 0.6, pixel);
+    ground *= mix(vec3(1.0), grain.gain, share);
+    tilt = grain.tilt * share * (kind == 4 ? 1.2 : 0.9);
+    gritty = mix(0.97, grain.rough, share);
+  }
+  // Fountains and pools: the only thing this blue. Clear water with small ripples.
+  float water = smoothstep(0.05, 0.13, ground.b - ground.r) * uWindow.w * step(uPhoto, 0.5);
+  if (water > 0.0) {
+    vec2 wave = spot * 2.3 + uTime * vec2(0.35, 0.22);
+    vec2 ripple = vec2(noise2(wave) - noise2(wave + vec2(0.35, 0.0)), noise2(wave) - noise2(wave + vec2(0.0, 0.35)));
+    tilt = mix(tilt, ripple * 0.35, water);
+    gritty = mix(gritty, 0.06, water);
+    ground = mix(ground, mix(sharp, vec3(0.05, 0.16, 0.17), 0.45), water);
+  }
+  #else
   float grain = noise2(spot * 9.0) * 0.6 + noise2(spot * 31.0) * 0.4;
   ground *= 1.0 + (grain - 0.5) * close * mix(0.16, 0.55, plants);
-  ground *= 0.95 + 0.1 * noise2(spot * 0.21);
+  #endif
+  ground *= 0.9 + 0.2 * noise2(spot * 0.21) * (0.6 + 0.4 * noise2(spot * 1.3));
   float puddle = uWet * smoothstep(0.52, 0.72, fbm(spot * 0.32)) * (1.0 - plants);
   diffuseColor.rgb = ground * (1.0 - 0.3 * uWet);
 `;
@@ -64,12 +99,15 @@ export function createGroundMaterial(
   shared: SharedUniforms,
   uniforms: GroundUniforms,
   picture: TilePicture,
+  library: LibraryUniforms,
+  rich: boolean,
 ): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 0.97, metalness: 0 });
+  if (rich) material.defines = { ...material.defines, RICH: "" };
   material.onBeforeCompile = (shader) =>
     patchShader(
       shader,
-      { ...shared, ...uniforms, ...picture },
+      { ...shared, ...uniforms, ...picture, ...library },
       {
         vertexHead: "attribute float height;\nvarying vec3 vPlace;\n",
         fragmentHead: FRAGMENT_HEAD,
@@ -80,7 +118,9 @@ export function createGroundMaterial(
         },
         fragment: {
           map_fragment: COLOUR,
-          roughnessmap_fragment: "float roughnessFactor = mix(roughness, 0.55, uWet) * (1.0 - 0.9 * puddle);",
+          roughnessmap_fragment: "float roughnessFactor = mix(gritty, 0.5, uWet) * (1.0 - 0.9 * puddle);",
+          normal_fragment_maps:
+            "normal = normalize(normal + (viewMatrix * vec4(tilt.x, 0.0, -tilt.y, 0.0)).xyz * (1.0 - puddle));",
           emissivemap_fragment:
             "totalEmissiveRadiance += diffuseColor.rgb * lampLight(vPlace, 0.0, uNight) * 1.7;",
         },

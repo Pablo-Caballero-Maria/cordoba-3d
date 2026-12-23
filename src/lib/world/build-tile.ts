@@ -2,12 +2,13 @@
 import earcut from "earcut";
 
 import { TERRAIN_SIDE, TERRAIN_STEP, UNIT, toY } from "./constants";
+import { FrontBuilder, type FrontArrays } from "./fronts";
 import { insideRing } from "./geometry";
 import { MeshBuilder, hasParapet, metres, type Look, type MeshArrays, type Tint } from "./mesh";
+import { PARAPET } from "./openings";
+import { rooftops } from "./rooftops";
 import { Barrier, Style } from "./styles";
 import { HEAD, sampleTerrain, terrainHeights, type Tile } from "./tile";
-
-const PARAPET = 0.95;
 
 /** The footprints of a tile with an index of 10 m squares, to know what is at a point. */
 export interface Footprints {
@@ -35,6 +36,11 @@ export interface BuiltTile {
   solid: MeshArrays | null;
   water: WaterArrays | null;
   footprints: Footprints;
+  fronts: FrontArrays;
+  /** How every building looks (LOOK bytes each). */
+  looks: Uint8Array;
+  /** What is on the roofs (ROOFTOP numbers each). */
+  rooftops: Float32Array;
 }
 
 export const CELL = 10;
@@ -43,7 +49,7 @@ export const CELLS = 50;
 /** Vertices of a roof or a wall in the mesh's units. */
 const unitsY = (y: number): number => Math.round(metres(y));
 
-function addBuildings(tile: Tile, mesh: MeshBuilder): void {
+function addBuildings(tile: Tile, mesh: MeshBuilder, fronts: FrontBuilder): void {
   let ring = 0;
   let corner = 0;
   let roofPoint = 0;
@@ -66,6 +72,8 @@ function addBuildings(tile: Tile, mesh: MeshBuilder): void {
       tile.volumeTint[volume * 3 + 2],
       cover,
     ];
+    const owner = tile.volumeOwner[volume];
+    mesh.owner = owner;
     const firstCorner = corner;
     const holes: number[] = [];
     for (let r = 0; r < rings; r++) {
@@ -77,17 +85,17 @@ function addBuildings(tile: Tile, mesh: MeshBuilder): void {
         const a = (corner + i) * 2;
         const b = (corner + ((i + 1) % length)) * 2;
         const parapet = faces === 0 && !floating && hasParapet(style) && top - base > 3.2 ? PARAPET : 0;
-        mesh.wall(
+        const ends = [
           tile.ringPlan[a],
           tile.ringPlan[a + 1],
           tile.ringPlan[b],
           tile.ringPlan[b + 1],
-          unitsY(base + covered * 0.25),
-          unitsY(top + parapet),
-          ground,
-          look,
-          tint,
-        );
+        ] as const;
+        const levels = [unitsY(base + covered * 0.25), unitsY(top + parapet), ground] as const;
+        const face = tile.wallFace[corner + i] ?? 0;
+        const wall = { corner: corner + i, ends, levels, look, cover, owner, face };
+        for (const { grid, from, to } of fronts.add(wall))
+          mesh.wall(ends, levels, look, tint, grid, from, to);
       }
       corner += length;
     }
@@ -308,7 +316,9 @@ export function buildFootprints(tile: Tile): Footprints {
 export function buildTile(tile: Tile): BuiltTile {
   const heights = terrainHeights(tile.terrain);
   const mesh = new MeshBuilder();
-  addBuildings(tile, mesh);
+  const fronts = new FrontBuilder(tile);
+  addBuildings(tile, mesh, fronts);
+  mesh.owner = -1;
   addFences(tile, heights, mesh);
   const water = buildWater(tile);
   return {
@@ -318,12 +328,16 @@ export function buildTile(tile: Tile): BuiltTile {
     solid: mesh.isEmpty ? null : mesh.build(),
     water,
     footprints: buildFootprints(tile),
+    fronts: fronts.build(),
+    looks: tile.ownerLook.slice(),
+    rooftops: rooftops(tile),
   };
 }
 
 /** The buffers that can move to the page instead of being copied. */
 export function transferables(built: BuiltTile): ArrayBuffer[] {
   const views: ArrayBufferView[] = [built.heights, built.normals, ...Object.values(built.footprints)];
+  views.push(built.looks, built.rooftops, ...Object.values(built.fronts));
   if (built.solid) views.push(...Object.values(built.solid));
   if (built.water) views.push(...Object.values(built.water));
   if (built.waterLevels) views.push(built.waterLevels);

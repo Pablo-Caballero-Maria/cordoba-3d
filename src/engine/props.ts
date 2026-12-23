@@ -16,7 +16,7 @@ import { hash } from "@/lib/world/geometry";
 import { Prop } from "@/lib/world/styles";
 import type { Transit } from "@/lib/game/transit";
 import type { Collision } from "./collision";
-import { PAINTS, VEHICLES } from "./actors/vehicles";
+import { FAR_VEHICLE, PAINTS, VEHICLES } from "./actors/vehicles";
 import { IRON, Kit, LAMP, MARBLE, STONE, Stuff, type Finish } from "./kit";
 import { distanceToTile, type World } from "./world";
 
@@ -172,7 +172,11 @@ interface Pool {
   reach: number;
 }
 
+/** The shapes of the cars, and those they have from afar. */
 const CARS = 100;
+const FAR_CARS = 110;
+/** Things are placed again when the player has walked this much. */
+const STEP = 18;
 
 export class Props {
   readonly group = new Group();
@@ -188,6 +192,8 @@ export class Props {
     paint: MeshStandardMaterial,
     /** Bus stops are not in the tiles: they come with the timetable. */
     private readonly stops: Transit["stops"],
+    /** Share of the usual distances at which things are seen. */
+    share: number,
   ) {
     const add = (kind: number, shape: BufferGeometry, size: number, reach: number, material = kit): void => {
       const mesh = new InstancedMesh(shape, material, size);
@@ -197,7 +203,7 @@ export class Props {
       mesh.receiveShadow = true;
       mesh.count = 0;
       this.group.add(mesh);
-      this.pools.set(kind, { mesh, count: 0, reach });
+      this.pools.set(kind, { mesh, count: 0, reach: reach * share });
     };
     add(Prop.Lamp, lamp(), 1400, 420);
     add(Prop.Lantern, lantern(), 1200, 300);
@@ -210,7 +216,10 @@ export class Props {
     add(Prop.Bollard, bollard(), 900, 110);
     add(Prop.BikeRack, rack(), 100, 150);
     add(Prop.DrinkingWater, tap(), 60, 170);
-    for (let shape = 0; shape < 3; shape++) add(CARS + shape, VEHICLES[shape].geometry, 1500, 480, paint);
+    for (let shape = 0; shape < 3; shape++) {
+      add(CARS + shape, VEHICLES[shape].geometry, 240, 480, paint);
+      add(FAR_CARS + shape, VEHICLES[shape].far, 1500, 480, paint);
+    }
   }
 
   refresh(): void {
@@ -218,7 +227,7 @@ export class Props {
   }
 
   update(focus: Vector3): void {
-    if (!this.stale && this.last.distanceToSquared(focus) < 18 ** 2) return;
+    if (!this.stale && this.last.distanceToSquared(focus) < STEP ** 2) return;
     this.stale = false;
     this.last.copy(focus);
     for (const pool of this.pools.values()) pool.count = 0;
@@ -232,16 +241,10 @@ export class Props {
         const variant = kinds[i * 3 + 2];
         // Mostly small cars, some tall ones and a few vans.
         const luck = hash(variant * 3.7 + i);
-        const shape = kind === Prop.Car ? CARS + (luck < 0.58 ? 0 : luck < 0.9 ? 1 : 2) : kind;
-        this.put(
-          shape,
-          spots[i * 4] + ox,
-          spots[i * 4 + 1],
-          spots[i * 4 + 2] + oz,
-          spots[i * 4 + 3],
-          focus,
-          variant,
-        );
+        const [x, z] = [spots[i * 4] + ox, spots[i * 4 + 2] + oz];
+        const far = Math.hypot(x - focus.x, z - focus.z, focus.y - spots[i * 4 + 1]) > FAR_VEHICLE + STEP;
+        const body = (far ? FAR_CARS : CARS) + (luck < 0.58 ? 0 : luck < 0.9 ? 1 : 2);
+        this.put(kind === Prop.Car ? body : kind, x, spots[i * 4 + 1], z, spots[i * 4 + 3], focus, variant);
       }
     }
     for (const [, x, z] of this.stops) {

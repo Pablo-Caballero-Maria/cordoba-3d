@@ -32,6 +32,9 @@ class Surface(IntEnum):
     WASTE = 14
     CEMETERY = 15
     BALLAST = 16
+    # Squares that aren't paved with slabs.
+    SETTS = 17
+    PEBBLES = 18
 
 
 class Way(IntEnum):
@@ -66,6 +69,38 @@ class Area:
     polygon: shapely.Polygon
 
 
+class Paving(IntEnum):
+    """What a street is covered with (src/lib/world/styles.ts mirrors these numbers)."""
+
+    ASPHALT = 0
+    SLABS = 1
+    SETTS = 2
+    # The river stones set on edge of the old town: "enchinado cordobés".
+    PEBBLES = 3
+    EARTH = 4
+
+
+_PAVINGS = {
+    "asphalt": Paving.ASPHALT, "concrete": Paving.ASPHALT, "paved": Paving.ASPHALT, "chipseal": Paving.ASPHALT,
+    "paving_stones": Paving.SLABS, "concrete:plates": Paving.SLABS, "tiles": Paving.SLABS, "stone": Paving.SLABS,
+    "sett": Paving.SETTS, "cobblestone": Paving.SETTS, "brick": Paving.SETTS, "bricks": Paving.SETTS,
+    "unhewn_cobblestone": Paving.PEBBLES, "pebblestone": Paving.PEBBLES,
+    "compacted": Paving.EARTH, "ground": Paving.EARTH, "dirt": Paving.EARTH, "unpaved": Paving.EARTH,
+    "gravel": Paving.EARTH, "sand": Paving.EARTH, "fine_gravel": Paving.EARTH, "earth": Paving.EARTH,
+}  # fmt: skip
+
+
+def paving_of(tags: Tags, way: Way, old: bool) -> Paving:
+    """What covers a street: what OpenStreetMap says or what is usual there."""
+    if tags.get("surface") in _PAVINGS:
+        return _PAVINGS[tags["surface"]]
+    if way == Way.PATH:
+        return Paving.EARTH
+    if way in (Way.PEDESTRIAN, Way.FOOTWAY, Way.STEPS):
+        return Paving.SLABS
+    return Paving.SETTS if old and way in (Way.RESIDENTIAL, Way.LIVING, Way.SERVICE) else Paving.ASPHALT
+
+
 @dataclass(slots=True)
 class Street:
     way: int
@@ -79,6 +114,7 @@ class Street:
     layer: int
     name: str
     tags: Tags
+    paving: int = 0
 
 
 @dataclass(slots=True)
@@ -124,7 +160,9 @@ def surface_of(tags: Tags) -> Surface | None:
         return Surface.CONCRETE
     paved = tags.get("highway") in ("pedestrian", "footway", "living_street") or tags.get("place") == "square"
     if paved or tags.get("area:highway") in ("pedestrian", "footway"):
-        return Surface.PLAZA
+        return {Paving.SETTS: Surface.SETTS, Paving.PEBBLES: Surface.PEBBLES, Paving.EARTH: Surface.DIRT}.get(
+            _PAVINGS.get(tags.get("surface", ""), Paving.SLABS), Surface.PLAZA
+        )
     for key, table in (("leisure", _LEISURE), ("landuse", _LANDUSE), ("natural", _NATURAL)):
         if tags.get(key) in table:
             return table[tags[key]]
@@ -134,7 +172,8 @@ def surface_of(tags: Tags) -> Surface | None:
 # Bigger or vaguer things go first, so that the details stay on top.
 _ORDER = (
     Surface.FARM, Surface.WASTE, Surface.CONCRETE, Surface.WOOD, Surface.BALLAST, Surface.CEMETERY, Surface.GRASS,
-    Surface.PARK, Surface.DIRT, Surface.PARKING, Surface.PLAZA, Surface.PLAYGROUND, Surface.COURT, Surface.PITCH,
+    Surface.PARK, Surface.DIRT, Surface.PARKING, Surface.PLAZA, Surface.SETTS, Surface.PEBBLES,
+    Surface.PLAYGROUND, Surface.COURT, Surface.PITCH,
     Surface.FLOWERS, Surface.WATER, Surface.POOL,
 )  # fmt: skip
 
@@ -219,12 +258,14 @@ def streets(osm: Osm) -> list[Street]:
                 layer,
                 tags.get("name", ""),
                 tags,
+                paving_of(tags, way, old),
             )
         )
     return found
 
 
-def fences(osm: Osm) -> list[Fence]:
+def fences(osm: Osm, gates: shapely.Geometry) -> list[Fence]:
+    """Walls, hedges and railings, open where a gate made by hand stands."""
     table = {
         "wall": (Barrier.WALL, 2.1), "city_wall": (Barrier.CITY_WALL, 7.0), "hedge": (Barrier.HEDGE, 1.1),
         "fence": (Barrier.FENCE, 1.6), "retaining_wall": (Barrier.RETAINING, 1.2), "guard_rail": (Barrier.FENCE, 0.8),
@@ -238,7 +279,8 @@ def fences(osm: Osm) -> list[Fence]:
             continue
         barrier, height = table[kind]
         height = min(number(tags.get("height")) or height, 14.0)
-        found.append(Fence(barrier, height, line.shape.simplify(0.1)))
+        for piece in shapely.get_parts(line.shape.simplify(0.1).difference(gates)):
+            found.append(Fence(barrier, height, piece))
     return found
 
 

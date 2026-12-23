@@ -19,6 +19,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import { layer, STUFF, type LibraryUniforms } from "./materials/library";
 import { LAMPLIGHT, NOISE, patchShader, type SharedUniforms } from "./materials/shared";
 
 export const Stuff = {
@@ -42,8 +43,8 @@ export interface Finish {
   stuff?: number;
 }
 
-export const STONE: Finish = { colour: "#cbb189", stuff: Stuff.Ashlar };
-export const PALE_STONE: Finish = { colour: "#dccba8", stuff: Stuff.Ashlar };
+export const STONE: Finish = { colour: "#c6b18f", stuff: Stuff.Ashlar };
+export const PALE_STONE: Finish = { colour: "#d8c9ac", stuff: Stuff.Ashlar };
 export const MARBLE: Finish = { colour: "#d9d2c6", stuff: Stuff.Marble };
 export const IRON: Finish = { colour: "#26282a", stuff: Stuff.Metal };
 export const BRONZE: Finish = { colour: "#3f4a3c", stuff: Stuff.Metal };
@@ -150,13 +151,21 @@ export class Kit {
   }
 }
 
-export function createKitMaterial(shared: SharedUniforms): MeshStandardMaterial {
+/** With `library`, stone, brick, tiles and plaster have the grain and relief of the photographed ones. */
+export function createKitMaterial(shared: SharedUniforms, library?: LibraryUniforms): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ side: DoubleSide });
+  if (library) material.defines = { ...material.defines, RICH: "" };
   material.onBeforeCompile = (shader) =>
-    patchShader(shader, shared, {
-      vertexHead:
-        "attribute vec4 paint;\nvarying vec4 vPaint;\nvarying vec3 vPlace;\nvarying vec3 vFacing;\n",
-      fragmentHead: `uniform float uNight, uWet;\nvarying vec4 vPaint;\nvarying vec3 vPlace;\nvarying vec3 vFacing;\n${NOISE}\n${LAMPLIGHT}
+    patchShader(
+      shader,
+      { ...shared, ...library },
+      {
+        vertexHead:
+          "attribute vec4 paint;\nvarying vec4 vPaint;\nvarying vec3 vPlace;\nvarying vec3 vFacing;\n",
+        fragmentHead: `uniform float uNight, uWet;\nvarying vec4 vPaint;\nvarying vec3 vPlace;\nvarying vec3 vFacing;\n${NOISE}\n${LAMPLIGHT}
+#ifdef RICH
+${STUFF}
+#endif
 float joints(vec2 p, vec2 size, float thick, float w) {
   float row = floor(p.y / size.y);
   vec2 q = vec2(p.x + mod(row, 2.0) * size.x * 0.5, p.y);
@@ -164,8 +173,8 @@ float joints(vec2 p, vec2 size, float thick, float w) {
   float line = min(d.x, d.y) - thick * 0.5;
   return (1.0 - smoothstep(0.0, max(w, 0.004), line)) * (1.0 - smoothstep(size.y * 0.25, size.y, w));
 }\n`,
-      vertex: {
-        begin_vertex: /* glsl */ `
+        vertex: {
+          begin_vertex: /* glsl */ `
           vec3 transformed = position;
           vPaint = paint;
           vec4 spot = vec4(position, 1.0);
@@ -176,48 +185,68 @@ float joints(vec2 p, vec2 size, float thick, float w) {
           #endif
           vPlace = (modelMatrix * spot).xyz;
           vFacing = mat3(modelMatrix) * facing;`,
-      },
-      fragment: {
-        color_fragment: /* glsl */ `
+        },
+        fragment: {
+          color_fragment: /* glsl */ `
           vec3 tone = vPaint.rgb;
           float rough = 0.85, metal = 0.0;
           vec3 glow = vec3(0.0);
-          float stuff = floor(vPaint.a + 0.5);
+          float sort = floor(vPaint.a + 0.5);
           vec3 n = normalize(vFacing);
-          vec2 along = length(n.xz) > 0.3 ? normalize(vec2(-n.z, n.x)) : vec2(1.0, 0.0);
-          vec2 face = abs(n.y) > 0.75 ? vPlace.xz : vec2(dot(vPlace.xz, along), vPlace.y);
+          // Tiles go down their roof, however flat it is.
+          bool roof = sort == 8.0 && length(n.xz) > 0.05;
+          vec2 along = roof || length(n.xz) > 0.3 ? normalize(vec2(-n.z, n.x)) : vec2(1.0, 0.0);
+          vec2 face = abs(n.y) > 0.75 && !roof ? vPlace.xz : vec2(dot(vPlace.xz, along), vPlace.y);
+          if (roof) face.y /= max(length(n.xz), 0.05);
           vec2 step_ = fwidth(face);
           float w = max(step_.x, step_.y);
           float dirt = fbm(face * 0.55 + n.xz * 3.0);
-          if (stuff == 1.0) {
+          vec2 tilt = vec2(0.0);
+          #ifdef RICH
+          // At a distance of centuries a stone is not like the next one: the picture is read at two sizes.
+          int from = sort == 1.0 ? ${layer("ashlar")} : sort == 2.0 ? ${layer("brick")} : sort == 8.0 ? ${layer("tiles")} : sort == 0.0 ? ${layer("render")} : -1;
+          if (from >= 0) {
+            float share = 1.0 - smoothstep(0.12, 0.5, w);
+            Stuff grain = stuff(from, face, dFdx(face), dFdy(face));
+            tone *= mix(vec3(1.0), grain.gain, share) * (0.8 + 0.34 * dirt);
+            tilt = grain.tilt * share * (from == ${layer("ashlar")} ? 1.0 : 0.8);
+            rough = mix(0.9, grain.rough, share);
+          } else
+          #endif
+          if (sort == 1.0) {
             float each = hash2(floor(vec2(face.x + mod(floor(face.y / 0.45), 2.0) * 0.5, face.y / 0.45)));
             tone *= (0.72 + 0.44 * dirt) * (0.92 + 0.16 * each * (1.0 - smoothstep(0.1, 0.5, w)));
             tone *= 1.0 - 0.36 * joints(face, vec2(1.0, 0.45), 0.02, w);
             rough = 0.93;
-          } else if (stuff == 2.0) {
+          } else if (sort == 2.0) {
             tone *= 0.82 + 0.3 * dirt;
             tone = mix(tone, tone * 1.3, joints(face, vec2(0.27, 0.08), 0.014, w));
-          } else if (stuff == 3.0) { rough = 0.42; metal = 0.75; tone *= 0.85 + 0.3 * dirt; }
-          else if (stuff == 4.0) { rough = 0.3; glow = tone * uNight * 3.4; }
-          else if (stuff == 5.0) { rough = 0.08; metal = 0.4; }
-          else if (stuff == 6.0) { rough = 0.36; tone *= 0.8 + 0.34 * fbm(vPlace.xy * 2.3 + vPlace.z * 3.1); }
-          else if (stuff == 7.0) tone *= 0.5 + noise2(vPlace.xz * 7.0 + vPlace.y * 5.0);
-          else if (stuff == 8.0) {
+          } else if (sort == 3.0) { rough = 0.42; metal = 0.75; tone *= 0.85 + 0.3 * dirt; }
+          else if (sort == 4.0) { rough = 0.3; glow = tone * uNight * 3.4; }
+          else if (sort == 5.0) { rough = 0.08; metal = 0.4; }
+          else if (sort == 6.0) { rough = 0.36; tone *= 0.8 + 0.34 * fbm(vPlace.xy * 2.3 + vPlace.z * 3.1); }
+          else if (sort == 7.0) tone *= 0.5 + noise2(vPlace.xz * 7.0 + vPlace.y * 5.0);
+          else if (sort == 8.0) {
             float slope = max(n.y, 0.3);
             tone *= (0.8 + 0.26 * sin(face.x * 26.0) * (1.0 - smoothstep(0.05, 0.2, w))) * (0.8 + 0.35 * dirt) * (0.9 + 0.1 * slope);
-          } else if (stuff == 9.0) glow = tone * 2.2;
+          } else if (sort == 9.0) glow = tone * 2.2;
           else tone *= 0.93 + 0.12 * dirt;
           diffuseColor.rgb = tone;
           #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR) || defined(USE_COLOR_ALPHA)
             // The pieces painted white take the colour of their instance.
             if (vPaint.r > 0.98 && vPaint.g > 0.98 && vPaint.b > 0.98) diffuseColor.rgb = vColor.rgb * (0.9 + 0.15 * dirt);
           #endif`,
-        roughnessmap_fragment: "float roughnessFactor = mix(rough, rough * 0.6, uWet);",
-        metalnessmap_fragment: "float metalnessFactor = metal;",
-        emissivemap_fragment:
-          "totalEmissiveRadiance += glow + diffuseColor.rgb * lampLight(vPlace, 3.0, uNight) * 1.5;",
+          roughnessmap_fragment: "float roughnessFactor = mix(rough, rough * 0.6, uWet);",
+          metalnessmap_fragment: "float metalnessFactor = metal;",
+          normal_fragment_maps: /* glsl */ `
+          vec3 side_ = abs(n.y) > 0.75 ? vec3(1.0, 0.0, 0.0) : vec3(along.x, 0.0, along.y);
+          vec3 rise = abs(n.y) > 0.75 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+          normal = normalize(normal + (viewMatrix * vec4(side_ * tilt.x + rise * tilt.y, 0.0)).xyz);`,
+          emissivemap_fragment:
+            "totalEmissiveRadiance += glow + diffuseColor.rgb * lampLight(vPlace, 3.0, uNight) * 1.5;",
+        },
       },
-    });
-  material.customProgramCacheKey = () => "kit";
+    );
+  material.customProgramCacheKey = () => `kit ${Boolean(library)}`;
   return material;
 }

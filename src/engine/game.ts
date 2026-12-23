@@ -1,5 +1,13 @@
 /** The game: puts the city, the sky, the player and everything that moves together, frame by frame. */
-import { ACESFilmicToneMapping, PCFShadowMap, SRGBColorSpace, Scene, Vector3, WebGLRenderer } from "three";
+import {
+  ACESFilmicToneMapping,
+  PCFShadowMap,
+  SRGBColorSpace,
+  Scene,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from "three";
 
 import type { Lead } from "@/lib/game/guide";
 import type { View } from "@/lib/game/link";
@@ -10,6 +18,7 @@ import { smoothstep } from "@/lib/world/geometry";
 import type { GroundMode } from "@/lib/world/paint";
 import type { Owner } from "@/lib/world/tile";
 import { WorldClient } from "@/worker/client";
+import { Cast } from "./actors/people";
 import { Player, type Mode } from "./actors/player";
 import { Buses, Passers, Traffic } from "./actors/streetlife";
 import { createVehicleMaterial } from "./actors/vehicles";
@@ -17,19 +26,22 @@ import { Beacons } from "./beacons";
 import { CameraRig } from "./camera";
 import { Collision } from "./collision";
 import type { GameData } from "./data";
+import { Fronts } from "./fronts";
+import { Rooftops } from "./rooftops";
 import { Highlight } from "./highlight";
 import { Input, type Action } from "./input";
 import { createKitMaterial } from "./kit";
 import { Landmarks } from "./landmarks";
 import { createShared } from "./materials/shared";
+import { Picture } from "./picture";
 import { Props } from "./props";
+import { Vegetation } from "./plants";
 import { QUALITIES, guessQuality, type QualityLevel } from "./quality";
 import { Rain } from "./rain";
 import { Ribbon } from "./ribbon";
 import { CLEAR, Sky, type Weather } from "./sky";
 import { Sound } from "./sound";
 import { START } from "./start";
-import { Vegetation } from "./vegetation";
 import { World } from "./world";
 
 /** What the interface shows, told a few times per second. */
@@ -97,7 +109,10 @@ export class Game {
   readonly client: WorldClient;
   readonly vegetation: Vegetation;
   readonly props: Props;
+  readonly fronts: Fronts;
+  readonly rooftops: Rooftops;
   readonly landmarks: Landmarks;
+  readonly cast: Cast;
   readonly traffic: Traffic;
   readonly passers: Passers;
   readonly buses: Buses;
@@ -105,6 +120,8 @@ export class Game {
   readonly ribbon: Ribbon;
   readonly sound = new Sound();
   readonly quality: QualityLevel;
+  /** The last touches to the image; a modest machine does without them. */
+  private readonly picture?: Picture;
   private weather: Weather = { ...CLEAR };
   /** The hour the player chose, or null for the real one. */
   private hour: number | null;
@@ -113,7 +130,7 @@ export class Game {
   private readonly rain = new Rain();
   private readonly highlight = new Highlight();
   private readonly paint = createVehicleMaterial(this.shared);
-  private readonly kit = createKitMaterial(this.shared);
+  private readonly kit: ReturnType<typeof createKitMaterial>;
   private found: ReadonlySet<string> = new Set();
   private lead: Lead | null = null;
   /** Where the player has been sent, until its ground has loaded. */
@@ -132,7 +149,8 @@ export class Game {
   ) {
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      // Where the image has a last stage, that stage smooths the edges.
+      antialias: options.quality === "low" || isTouch(),
       reversedDepthBuffer: true,
       powerPreference: "high-performance",
     });
@@ -143,22 +161,37 @@ export class Game {
     const settings = QUALITIES[this.quality];
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.72;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.toneMappingExposure = 0.8;
+    this.renderer.shadowMap.enabled = settings.shadows > 0;
     this.renderer.shadowMap.type = PCFShadowMap;
+
+    if (settings.shade) this.picture = new Picture(this.renderer, 4, settings.shade, this.shared.uNight);
 
     this.client = new WorldClient(data.info.tiles);
     const sharpness = this.renderer.capabilities.getMaxAnisotropy();
     this.world = new World(this.scene, data.info, this.client, this.shared, settings, sharpness);
     this.world.setMode(options.ground ?? "map");
+    this.kit = createKitMaterial(this.shared, settings.materials ? this.world.library : undefined);
     this.collision = new Collision(this.world);
     this.sky = new Sky(this.scene, this.renderer, this.shared);
-    this.sky.sun.shadow.mapSize.setScalar(settings.shadows);
-    this.player = new Player(this.collision, this.shared, this.paint);
-    this.vegetation = new Vegetation(this.world, this.shared, settings.trees);
-    this.props = new Props(this.world, this.collision, this.kit, this.paint, data.transit.stops);
+    this.sky.sun.castShadow = settings.shadows > 0;
+    this.sky.sun.shadow.mapSize.setScalar(settings.shadows || 1);
+    this.cast = new Cast(this.shared);
+    this.player = new Player(this.collision, this.cast, this.paint);
+    const library = settings.materials ? this.world.library : undefined;
+    this.vegetation = new Vegetation(this.world, this.shared, settings.trees, library);
+    this.props = new Props(
+      this.world,
+      this.collision,
+      this.kit,
+      this.paint,
+      data.transit.stops,
+      settings.props,
+    );
+    this.fronts = new Fronts(this.world, this.kit, this.shared, settings.detail);
+    this.rooftops = new Rooftops(this.world, this.kit, settings.detail * 4);
     this.traffic = new Traffic(data.drive, this.collision, this.paint, settings.cars);
-    this.passers = new Passers(data.walk, this.collision, this.shared, settings.people);
+    this.passers = new Passers(data.walk, this.collision, this.cast, settings.people, settings.detail / 3);
     this.buses = new Buses(this.collision, this.paint);
     this.landmarks = new Landmarks(
       this.world,
@@ -174,8 +207,10 @@ export class Game {
       this.player.object,
       this.vegetation.group,
       this.props.group,
+      this.fronts.group,
+      this.rooftops.group,
       this.traffic.group,
-      this.passers.crowd.mesh,
+      this.passers.crowd.group,
       this.buses.mesh,
       this.landmarks.group,
       this.beacons.group,
@@ -186,6 +221,8 @@ export class Game {
     this.world.onChange = () => {
       this.vegetation.refresh();
       this.props.refresh();
+      this.fronts.refresh();
+      this.rooftops.refresh();
     };
     this.rig = new CameraRig(this.collision, 1);
     this.input = new Input(canvas);
@@ -195,6 +232,13 @@ export class Game {
     this.go(options.view ?? START);
     void this.world.loadBackdrop();
     void this.world.loadLights();
+    void this.vegetation
+      .load(this.renderer, sharpness)
+      .catch((error: unknown) => console.warn("No trees", error));
+    void this.cast
+      .load(this.client, settings.materials === 1024 ? 1024 : 512, sharpness)
+      .catch((error: unknown) => console.warn("No people", error));
+    void this.world.loadMaterials().catch((error: unknown) => console.warn("No materials", error));
   }
 
   private readonly act = (action: Action): void => {
@@ -292,6 +336,8 @@ export class Game {
     const [width, height] = [Math.max(clientWidth, 1), Math.max(clientHeight, 1)];
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITIES[this.quality].pixelRatio));
     this.renderer.setSize(width, height, false);
+    const { x, y } = this.renderer.getDrawingBufferSize(new Vector2());
+    this.picture?.resize(x, y);
     this.rig.resize(width / height);
   }
 
@@ -308,6 +354,7 @@ export class Game {
     // Against a wall the camera ends up in the player's neck: better to see through their eyes.
     this.player.object.visible = !this.frozen && (this.player.mode !== "walk" || this.rig.distance > 1.7);
 
+    this.shared.uFocus.value.copy(this.player.position);
     this.landmarks.animate(this.time);
     this.beacons.animate(this.time);
     this.updateStreets(dt);
@@ -320,9 +367,14 @@ export class Game {
       this.everyNow();
     }
     const height = this.rig.camera.position.y - this.groundLevel;
-    this.sky.aimShadows(this.player.position, Math.min(70 + height * 3, 1400), this.rig.camera);
-    this.renderer.render(this.scene, this.rig.camera);
+    this.sky.sun.aim(this.sky.direction, Math.max(height, 0));
+    this.draw();
   };
+
+  private draw(): void {
+    if (this.picture) this.picture.render(this.scene, this.rig.camera);
+    else this.renderer.render(this.scene, this.rig.camera);
+  }
 
   private get groundLevel(): number {
     return this.collision.terrainAt(this.player.position.x, this.player.position.z);
@@ -335,7 +387,12 @@ export class Game {
     const awake = 0.12 + 0.88 * smoothstep(6, 8.5, hour) * (1 - smoothstep(21.5, 24, hour));
     const height = position.y - this.groundLevel;
     this.traffic.update(position, dt, height < 400 ? awake : 0);
-    this.passers.update(position, dt, height < 70 ? awake * (1 - this.weather.rain * 0.6) : 0);
+    this.passers.update(
+      position,
+      dt,
+      height < 70 ? awake * (1 - this.weather.rain * 0.6) : 0,
+      this.rig.camera.position,
+    );
     this.buses.update(busesAt(this.data.transit, this.day, hour * 3600), position, dt);
   }
 
@@ -367,6 +424,8 @@ export class Game {
     this.world.update(position, up, true);
     this.vegetation.update(position, up > 60 ? 3200 : 1500);
     this.props.update(position);
+    this.fronts.update(position, up);
+    this.rooftops.update(position);
     this.landmarks.update(position, up);
     this.beacons.update(position);
     this.lead = this.ribbon.update(position, this.time);
@@ -467,7 +526,7 @@ export class Game {
 
   /** The scene as a picture. */
   photo(): Promise<Blob | null> {
-    this.renderer.render(this.scene, this.rig.camera);
+    this.draw();
     return new Promise((resolve) => this.canvas.toBlob(resolve, "image/jpeg", 0.93));
   }
 
@@ -485,6 +544,7 @@ export class Game {
       this.landmarks,
       this.traffic,
       this.passers,
+      this.cast,
       this.buses,
       this.beacons,
       this.ribbon,
@@ -495,6 +555,7 @@ export class Game {
       this.client,
       this.renderer,
     ];
+    this.picture?.dispose();
     for (const part of parts) part.dispose();
   }
 }

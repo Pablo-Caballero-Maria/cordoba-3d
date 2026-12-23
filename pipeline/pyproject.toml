@@ -1,6 +1,6 @@
 [project]
 name = "cordoba-pipeline"
-version = "1.0.0"
+version = "1.1.0"
 description = "Builds the 3D world tiles of Córdoba from open data (Catastro, IGN, OpenStreetMap, city council, AUCORSA, Wikidata)"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -18,9 +18,18 @@ dependencies = [
 
 [project.scripts]
 cordoba-pipeline = "cordoba_pipeline.cli:main"
+cordoba-materials = "cordoba_pipeline.materials:main"
+cordoba-foliage = "cordoba_pipeline.foliage:main"
+cordoba-photos = "cordoba_pipeline.photos:main"
+cordoba-facades = "cordoba_pipeline.facades:main"
 
 [dependency-groups]
 dev = ["pytest>=9", "pytest-cov>=7", "ruff>=0.14", "ty"]
+vision = [
+    "torch>=2.9",
+    "torchvision>=0.24",
+    "transformers>=5",
+]
 
 [build-system]
 requires = ["hatchling"]

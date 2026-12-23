@@ -22,6 +22,6 @@ export interface WorldInfo {
   medinaAzahara: Box;
   landscape: { x: number; z: number; size: number; step: number; photos: number };
   tiles: [col: number, row: number][];
-  counts: { buildings: number; volumes: number; trees: number; places: number };
+  counts: Record<"buildings" | "volumes" | "photographed" | "portals" | "signs" | "trees" | "places", number>;
   sources: Source[];
 }

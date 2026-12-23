@@ -1,6 +1,6 @@
 {
   "name": "cordoba-3d",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Córdoba (España) en 3D: un mapa interactivo que se recorre como un videojuego, hecho con datos abiertos",
   "type": "module",
@@ -68,9 +68,11 @@
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "10.1.8",
     "jsdom": "31.0.1",
+    "meshoptimizer": "1.1.1",
     "mongodb-memory-server": "12.1.0",
     "prettier": "3.10.1",
     "prettier-plugin-tailwindcss": "0.8.1",
+    "sharp": "0.35.6",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vitest": "5.1.1"

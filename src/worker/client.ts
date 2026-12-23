@@ -3,6 +3,7 @@ import { wrap, type Remote } from "comlink";
 
 import type { Box } from "@/lib/world/info";
 import type { GroundMode, Patch } from "@/lib/world/paint";
+import type { People } from "@/lib/world/people";
 import type { LoadedTile, WorldWorker } from "./api";
 
 interface Hand {
@@ -42,6 +43,18 @@ export class WorldClient {
 
   paint(patch: Patch, pixels: number, mode: GroundMode, fine = false): Promise<ImageBitmap> {
     return this.painter.api.paint(patch, pixels, mode, fine);
+  }
+
+  paintStuff(patch: Patch, pixels: number): Promise<ImageBitmap> {
+    return this.painter.api.paintStuff(patch, pixels);
+  }
+
+  pixels(urls: string[], width: number, height = width): Promise<Uint8Array<ArrayBuffer>> {
+    return this.builders[this.builders.length - 1].api.pixels(urls, width, height);
+  }
+
+  people(): Promise<People> {
+    return this.builders[0].api.people();
   }
 
   lights(city: Box, width: number): Promise<ImageBitmap> {

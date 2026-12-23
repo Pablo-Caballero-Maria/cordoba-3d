@@ -30,10 +30,39 @@ paneles unas pocas veces por segundo, no en cada fotograma.
 
 ## Las fachadas
 
-Guardar cada ventana ocuparía demasiado. El Catastro da la planta, los pisos, el uso y el año de cada edificio, y
-`engine/materials/facade.ts` dibuja ventanas, balcones, rejas y zócalos con un _shader_ a partir de eso.
+Guardar cada ventana ocuparía demasiado. Cada edificio lleva 16 bytes con su aspecto (colores, material y qué tiene) y
+cada muro, a qué da: calle, patio o medianera. Con eso se decide dónde va cada hueco, y se hace **dos veces**:
 
-Los monumentos sí están modelados a mano, en `engine/landmarks/`, sobre la posición y el giro que da el pipeline.
+- `engine/materials/facade.ts` lo dibuja con un _shader_: marcos, cristales, persianas y la profundidad del hueco. Vale
+  para toda la ciudad y no cuesta triángulos.
+- `engine/fronts/` pone de verdad, cerca del jugador, lo que sobresale: balcones, rejas, toldos, carteles y puertas.
+
+Las dos leen la misma tabla (`lib/world/openings.ts`, que se inyecta en el _shader_) y el mismo azar (`luck`, escrito en
+TypeScript y en GLSL). Si se cambia uno hay que cambiar el otro, o los balcones dejarán de coincidir con sus ventanas.
+
+## Los materiales
+
+`public/materials` guarda fotos **sin color**: cada una está dividida por su media, y el gris medio significa «deja el
+color como está». Así la misma cal sirve para un muro blanco y para uno albero, y el color lo ponen los datos.
+
+## Los monumentos
+
+Están modelados a mano, en `engine/landmarks/`, sobre la posición y el giro que da el pipeline. Las ocho iglesias
+fernandinas comparten constructor (`churches.ts`): una tabla con sus medidas y las mismas piezas de cantería.
+
+## Lo que se mueve y lo que crece
+
+- **Peatones** (`engine/actors/people.ts`): los huesos de cada postura están en una textura, así que la tarjeta gráfica
+  mueve a cientos de personas sin que el procesador calcule nada.
+- **Árboles** (`engine/plants/`): tres niveles. De cerca tienen hojas; lejos son dos fotos cruzadas del mismo árbol, que
+  el juego hace al arrancar.
+- **Coches** (`engine/actors/vehicles.ts`): carrocerías hechas de secciones. A partir de 55 m se usa una versión con
+  cinco veces menos triángulos.
+
+## Luz
+
+El sol sale de la hora y la fecha. Da sombra en dos distancias: una nítida alrededor de la cámara y otra para el
+barrio. Después, `engine/picture.ts` oscurece los rincones y da brillo a las luces.
 
 ## Calidad gráfica
 
@@ -54,7 +83,7 @@ nunca se ha estado necesita conexión.
 ## Seguridad
 
 `src/lib/security-headers.ts` pone las cabeceras de todas las respuestas. La política de contenidos solo permite código
-del propio sitio y conexiones con el IGN y Open-Meteo; las fotos pueden venir también de Wikimedia. Admite
+del propio sitio y conexiones con el IGN y Open-Meteo; las fotos pueden venir también de Wikimedia y del Catastro. Admite
 `'unsafe-inline'` en los _scripts_ porque las páginas son estáticas y Next.js incrusta ahí sus datos.
 
 ## Tests

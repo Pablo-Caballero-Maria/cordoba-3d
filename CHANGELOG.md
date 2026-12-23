@@ -6,6 +6,27 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [1.1.0] - 2026-12-23
+
+### Añadido
+
+- Fachadas según la fotografía del Catastro en 6 418 edificios del centro: color de muros, recercados, zócalos y
+  puertas, material, balcones, rejas, toldos y tiendas. Al tocar un edificio se ve su foto.
+- 21 972 portales en su sitio y con su número, y 1 944 carteles de comercios y placas de calles.
+- Ventanas con profundidad y, de cerca, balcones, rejas, puertas y toldos de verdad.
+- Ocho iglesias fernandinas (San Lorenzo, Santa Marina, San Miguel, San Nicolás, San Pablo, la Magdalena, San Pedro y
+  Santiago), las torres del Alcázar y la Puerta de Almodóvar, por la que se puede pasar.
+- Materiales fotografiados: cal, ladrillo, sillares, tejas, adoquines, chino cordobés, asfalto y hierba.
+- Azoteas con antenas, depósitos, chimeneas, placas solares y aparatos de aire.
+
+### Cambiado
+
+- Peatones y jugador con figura y movimientos reales, en lugar de muñecos.
+- Árboles con hojas, coches con carrocería y mejor luz: sombras nítidas de cerca, rincones más oscuros
+  y brillo en las luces.
+- Los muros distinguen entre calle, patio y medianera, así que ya no hay ventanas contra la casa de al lado.
+- La muralla se abre en sus puertas y las tejas siguen la inclinación del tejado.
+
 ## [1.0.0] - 2026-12-23
 
 ### Añadido
@@ -22,5 +43,6 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 - Cuentas opcionales (usuario y contraseña) para llevar la partida a varios dispositivos.
 - Pipeline en Python que descarga las fuentes abiertas y escribe el mundo.
 
-[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.0.0...HEAD
+[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/releases/tag/v1.0.0

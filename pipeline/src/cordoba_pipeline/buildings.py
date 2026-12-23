@@ -8,6 +8,7 @@ import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from enum import IntEnum
+from typing import TYPE_CHECKING
 
 import numpy as np
 import shapely
@@ -20,6 +21,9 @@ from .config import RAW, TILE, tile_box, tile_of
 from .grids import Heights
 from .landmarks import HALL_CEILING, HALL_VOID, is_nave
 from .osm import OLD_TOWN, Feature, Osm, number, polygons
+
+if TYPE_CHECKING:
+    from .looks import Look
 
 FLOOR = 3.05
 
@@ -66,6 +70,10 @@ class Volume:
     pitched: bool = False
     floating: bool = False
     hidden: list[np.ndarray] = field(default_factory=list)
+    # What each wall looks at, and the doors and signs on them (fronts.py).
+    faces: list[np.ndarray] = field(default_factory=list)
+    doors: list = field(default_factory=list)
+    signs: list = field(default_factory=list)
     roof: roofs.Roof | None = None
     shape: str = ""
     rise: float = 0.0
@@ -83,6 +91,8 @@ class Owner:
     dwellings: int
     floors: int = 0
     name: str = ""
+    # What the cadastre's photograph shows (facades.py).
+    look: Look | None = None
 
 
 def clean(rings: list[np.ndarray], tolerance: float = 0.12) -> list[shapely.Polygon]:

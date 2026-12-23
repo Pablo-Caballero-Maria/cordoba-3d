@@ -13,6 +13,8 @@ import type { Collision } from "../collision";
 import { Kit } from "../kit";
 import type { World } from "../world";
 import { buildDecks, buildRoman, buildSlab } from "./bridges";
+import { CHURCHES, buildChurch } from "./churches";
+import { buildAlcazar, buildAlmodovar } from "./fortress";
 import { DOORS, type SharedUniforms } from "../materials/shared";
 import { buildGates, buildHall, buildTower, buildWalls } from "./mezquita";
 import {
@@ -117,6 +119,9 @@ export class Landmarks {
     add("alminar-san-juan", (spot) => buildMinaret(site, spot));
     add("torre-leones", (spot) => crownTower(site, spot), true);
     add("torre-belen", (spot) => crownTower(site, spot), true);
+    add("alcazar", (spot) => buildAlcazar(site, spot), true);
+    add("puerta-almodovar", (spot) => buildAlmodovar(site, spot));
+    for (const id of Object.keys(CHURCHES)) add(id, (spot) => buildChurch(site, spot));
     for (const bridge of bridges) {
       if (!bridge.outline) continue;
       const [x, z] = [bridge.axis[0], bridge.axis[1]];

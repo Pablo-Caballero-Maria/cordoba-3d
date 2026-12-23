@@ -1,6 +1,6 @@
 /**
  * The numbers the pipeline uses for kinds of things (pipeline/src/cordoba_pipeline: buildings.py,
- * ground.py, trees.py, props.py). Both sides must agree.
+ * fronts.py, looks.py, ground.py, trees.py, props.py). Both sides must agree.
  */
 
 export const Style = {
@@ -22,6 +22,38 @@ export const Style = {
 
 export const Cover = { Terrace: 0, Tiles: 1, Metal: 2, Stone: 3, ClayTerrace: 4 } as const;
 
+/** What a wall looks at. */
+export const Face = { Street: 0, Yard: 1, Blank: 2 } as const;
+
+/** What the walls of a building are made of. */
+export const Material = {
+  Plaster: 0,
+  Brick: 1,
+  Ashlar: 2,
+  Concrete: 3,
+  Sheet: 4,
+  Glass: 5,
+  Tile: 6,
+} as const;
+
+/** What a façade has: bits that add up. */
+export const Trait = {
+  Balconies: 1,
+  Grilles: 2,
+  Blinds: 4,
+  Awnings: 8,
+  Glazed: 16,
+  Solid: 32,
+  Shops: 64,
+  Framed: 128,
+} as const;
+
+/** What a sign announces. */
+export const Trade = { Shop: 0, Food: 1, Pharmacy: 2, Bank: 3, Hotel: 4, Office: 5 } as const;
+
+/** What a street is covered with. */
+export const Paving = { Asphalt: 0, Slabs: 1, Setts: 2, Pebbles: 3, Earth: 4 } as const;
+
 export const Surface = {
   Grass: 0,
   Park: 1,
@@ -40,6 +72,8 @@ export const Surface = {
   Waste: 14,
   Cemetery: 15,
   Ballast: 16,
+  Setts: 17,
+  Pebbles: 18,
 } as const;
 
 export const Way = {

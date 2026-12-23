@@ -2,7 +2,7 @@
  * Builds the meshes drawn with the buildings' material (src/engine/materials/facade.ts), which paints
  * windows, bricks and roof tiles from a few numbers per vertex instead of textures.
  *
- * Positions are whole units of 5 cm from the tile's corner, so a vertex takes 28 bytes.
+ * Positions are whole units of 5 cm from the tile's corner, so a vertex takes 34 bytes.
  */
 import { UNIT } from "./constants";
 import { Style } from "./styles";
@@ -17,14 +17,22 @@ export interface MeshArrays {
   look: Uint8Array;
   /** Colour of the roof and its material. */
   tint: Uint8Array;
+  /** On walls: what they look at, how many windows wide they are, and which of them are a door and a shop. */
+  grid: Uint8Array;
+  /** The number of the building in its tile plus one, or 0. */
+  owner: Uint16Array;
   index: Uint32Array;
 }
 
 export type Look = readonly [style: number, seed: number, floors: number];
 export type Tint = readonly [red: number, green: number, blue: number, cover: number];
+export type Grid = readonly [face: number, bays: number, door: number, shop: number];
 type Point = readonly [x: number, y: number, z: number];
 
 const NO_TINT: Tint = [200, 195, 185, 0];
+/** "None" as the door or the shop of a wall. */
+export const NO_BAY = 255;
+const BLIND: Grid = [2, 0, NO_BAY, NO_BAY];
 
 export class MeshBuilder {
   private vertices = 0;
@@ -34,6 +42,10 @@ export class MeshBuilder {
   private facade = new Int16Array(4096);
   private look = new Uint8Array(4096);
   private tint = new Uint8Array(4096);
+  private grid = new Uint8Array(4096);
+  private owners = new Uint16Array(1024);
+  /** The building the next pieces belong to: its number in the tile, or -1. */
+  owner = -1;
   private index = new Uint32Array(4096);
 
   get isEmpty(): boolean {
@@ -54,6 +66,10 @@ export class MeshBuilder {
       this.facade = grow(this.facade);
       this.look = grow(this.look);
       this.tint = grow(this.tint);
+      this.grid = grow(this.grid);
+      const owners = new Uint16Array(size / 4);
+      owners.set(this.owners);
+      this.owners = owners;
     }
     if (this.indices + indices > this.index.length) {
       const bigger = new Uint32Array(Math.max(this.indices + indices, this.index.length * 2));
@@ -70,6 +86,7 @@ export class MeshBuilder {
     look: Look,
     part: number,
     tint: Tint,
+    grid: Grid = BLIND,
   ): void {
     const at = this.vertices * 4;
     this.position.set(point, at);
@@ -81,20 +98,23 @@ export class MeshBuilder {
     this.look.set(look, at);
     this.look[at + 3] = part;
     this.tint.set(tint, at);
+    this.grid.set(grid, at);
+    this.owners[this.vertices] = this.owner + 1;
     this.vertices += 1;
   }
 
-  /** A vertical wall from a to b (seen from outside, a is on the left), in units. */
+  /**
+   * A vertical wall from a to b (seen from outside, a is on the left), in units. A long wall may come in
+   * pieces: `from` and `to` are the shares of it that this one covers.
+   */
   wall(
-    ax: number,
-    az: number,
-    bx: number,
-    bz: number,
-    bottom: number,
-    top: number,
-    ground: number,
+    [ax, az, bx, bz]: readonly [ax: number, az: number, bx: number, bz: number],
+    [bottom, top, ground]: readonly [bottom: number, top: number, ground: number],
     look: Look,
     tint: Tint = NO_TINT,
+    grid: Grid = BLIND,
+    from = 0,
+    to = 1,
   ): void {
     const length = Math.hypot(bx - ax, bz - az);
     if (length < 0.5 || top <= bottom) return;
@@ -102,10 +122,15 @@ export class MeshBuilder {
     const normal: Point = [-(bz - az) / length, 0, (bx - ax) / length];
     const first = this.vertices;
     const height = top - ground;
-    this.vertex([ax, bottom, az], normal, [0, bottom - ground, height, length], look, 0, tint);
-    this.vertex([bx, bottom, bz], normal, [length, bottom - ground, height, length], look, 0, tint);
-    this.vertex([bx, top, bz], normal, [length, top - ground, height, length], look, 0, tint);
-    this.vertex([ax, top, az], normal, [0, top - ground, height, length], look, 0, tint);
+    for (const [share, y] of [
+      [from, bottom],
+      [to, bottom],
+      [to, top],
+      [from, top],
+    ]) {
+      const point: Point = [Math.round(ax + (bx - ax) * share), y, Math.round(az + (bz - az) * share)];
+      this.vertex(point, normal, [length * share, y - ground, height, length], look, 0, tint, grid);
+    }
     this.index.set([first, first + 1, first + 2, first, first + 2, first + 3], this.indices);
     this.indices += 6;
   }
@@ -216,6 +241,8 @@ export class MeshBuilder {
       facade: this.facade.slice(0, size),
       look: this.look.slice(0, size),
       tint: this.tint.slice(0, size),
+      grid: this.grid.slice(0, size),
+      owner: this.owners.slice(0, this.vertices),
       index: this.index.slice(0, this.indices),
     };
   }

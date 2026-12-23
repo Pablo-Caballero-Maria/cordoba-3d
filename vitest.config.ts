@@ -21,6 +21,7 @@ export default defineConfig({
         "src/worker/**",
         "src/sw/worker.ts",
         "src/lib/world/paint.ts",
+        "src/lib/world/stuff.ts",
         "src/hooks/useEngine.ts",
       ],
       reporter: ["text-summary", "json-summary", "lcov", "html"],

@@ -2,7 +2,6 @@
 import {
   BackSide,
   Color,
-  DirectionalLight,
   FogExp2,
   HemisphereLight,
   Mesh,
@@ -11,13 +10,13 @@ import {
   ShaderMaterial,
   SphereGeometry,
   Vector3,
-  type Camera,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
 
 import { lerp, smoothstep } from "@/lib/world/geometry";
 import { NOISE, type SharedUniforms } from "./materials/shared";
+import { CitySun } from "./sun";
 
 export interface Weather {
   /** Share of the sky covered, 0 to 1. */
@@ -139,7 +138,7 @@ void main() {
 }`;
 
 export class Sky {
-  readonly sun = new DirectionalLight(0xffffff, 3);
+  readonly sun = new CitySun();
   readonly fog = new FogExp2(0xbcd6ea, 0.00008);
   /** Towards the sun, or the moon when it is what lights the city. */
   readonly direction = new Vector3(0.4, 0.8, 0.3);
@@ -186,12 +185,9 @@ export class Sky {
     this.dome = new Mesh(new SphereGeometry(10, 32, 20), material);
     this.dome.frustumCulled = false;
     this.dome.renderOrder = -10;
-    scene.add(this.dome, this.sun, this.sun.target, this.ambient);
+    scene.add(this.dome, this.sun, this.ambient);
     scene.fog = this.fog;
     this.pmrem = new PMREMGenerator(renderer);
-    this.sun.castShadow = true;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.06;
   }
 
   /** `altitude` and `azimuth` of the sun in radians. */
@@ -231,6 +227,8 @@ export class Sky {
     else this.direction.copy(uniforms.uMoon.value as Vector3);
     this.sun.color.copy(sunColour);
     this.sun.intensity = lerp(a.light, b.light, share) * (1 - grey * 0.86);
+    this.shared.uSunward.value.copy(this.direction);
+    this.shared.uSunshine.value = Math.min(this.sun.intensity / 3, 1);
     const ambient = lerp(a.ambient, b.ambient, share);
     this.scene.environmentIntensity = ambient * (1 - grey * 0.22) * 1.35;
     // What the ground bounces back into the shade, warm in these streets.
@@ -269,35 +267,8 @@ export class Sky {
     this.lightning = 3;
   }
 
-  /** Puts the shadows around a point; the wider they reach, the less sharp they are. */
-  aimShadows(focus: Vector3, reach: number, camera: Camera): void {
-    const shadow = this.sun.shadow.camera;
-    if (Math.abs(shadow.right - reach) > reach * 0.02) {
-      shadow.left = -reach;
-      shadow.right = reach;
-      shadow.top = reach;
-      shadow.bottom = -reach;
-      shadow.near = 1;
-      shadow.far = 900 + reach * 4;
-      shadow.updateProjectionMatrix();
-      this.sun.shadow.normalBias = 0.03 + reach * 0.0006;
-    }
-    // Looking ahead of the camera wastes less of the map behind it.
-    const ahead = camera.getWorldDirection(new Vector3());
-    const centre = new Vector3(focus.x + ahead.x * reach * 0.55, focus.y, focus.z + ahead.z * reach * 0.55);
-    // Whole texels, or the edges of the shadows crawl as the player moves.
-    const texel = (reach * 2) / this.sun.shadow.mapSize.x;
-    const side = new Vector3(0, 1, 0).cross(this.direction).normalize();
-    const top = new Vector3().crossVectors(this.direction, side);
-    const [u, v] = [centre.dot(side), centre.dot(top)];
-    centre.addScaledVector(side, Math.round(u / texel) * texel - u);
-    centre.addScaledVector(top, Math.round(v / texel) * texel - v);
-    this.sun.target.position.copy(centre);
-    this.sun.position.copy(centre).addScaledVector(this.direction, 450 + reach * 2);
-    this.sun.target.updateMatrixWorld();
-  }
-
   dispose(): void {
+    this.sun.dispose();
     this.environment?.dispose();
     this.pmrem.dispose();
     this.dome.geometry.dispose();

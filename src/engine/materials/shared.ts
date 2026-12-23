@@ -23,6 +23,9 @@ export interface SharedUniforms extends Record<string, IUniform> {
   /** How lit every street of the city is at night, and the rectangle of that picture: x, z, width, depth. */
   uLights: IUniform<Texture | null>;
   uLightsBox: IUniform<Vector4>;
+  /** Towards what lights the city, the sun or the moon, and how strong it is (0 to 1). */
+  uSunward: IUniform<Vector3>;
+  uSunshine: IUniform<number>;
   /** Doorways cut in the walls of the buildings: x, z and cosine and sine of their turn. */
   uDoors: IUniform<Vector4[]>;
   /** Half their width, half their depth, the height of their threshold and where their arch starts. */
@@ -42,6 +45,8 @@ export const createShared = (): SharedUniforms => ({
   uSkyColour: { value: new Color("#9cc4ea") },
   uLights: { value: null },
   uLightsBox: { value: new Vector4(0, 0, 1, 1) },
+  uSunward: { value: new Vector3(0.4, 0.8, 0.3) },
+  uSunshine: { value: 1 },
   uDoors: { value: Array.from({ length: DOORS }, () => new Vector4(1e6, 1e6, 1, 0)) },
   uDoorSizes: { value: Array.from({ length: DOORS }, () => new Vector4()) },
 });
