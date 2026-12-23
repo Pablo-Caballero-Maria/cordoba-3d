@@ -14,9 +14,9 @@ export const isApi = ({ url, sameOrigin }: RequestInfo): boolean =>
 export const isPage = ({ request, sameOrigin }: RequestInfo): boolean =>
   sameOrigin && request.mode === "navigate";
 
-/** The city's tiles and pictures. */
+/** The city's tiles and pictures, its materials and its people. */
 export const isWorld = ({ url, sameOrigin }: RequestInfo): boolean =>
-  sameOrigin && url.pathname.startsWith("/world/");
+  sameOrigin && /^\/(world|materials|people)\//.test(url.pathname);
 
 export const isPhoto = ({ url }: Pick<RequestInfo, "url">): boolean =>
   url.hostname === "upload.wikimedia.org" || url.hostname === "thumb.wikimedia.org";

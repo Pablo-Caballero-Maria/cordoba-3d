@@ -6,6 +6,14 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [1.1.1] - 2026-12-23
+
+### Corregido
+
+- Las fotos de los lugares y de las fachadas no se veían a partir de la segunda visita: el _service worker_ no tenía
+  permiso para pedirlas.
+- Los materiales y los peatones también se guardan para jugar sin conexión.
+
 ## [1.1.0] - 2026-12-23
 
 ### Añadido
@@ -43,6 +51,7 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 - Cuentas opcionales (usuario y contraseña) para llevar la partida a varios dispositivos.
 - Pipeline en Python que descarga las fuentes abiertas y escribe el mundo.
 
-[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.0...HEAD
+[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/releases/tag/v1.0.0

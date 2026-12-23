@@ -18,13 +18,20 @@ test("every answer carries the security headers", async ({ request }) => {
   const headers = (await request.get("/")).headers();
   expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
   expect(headers["x-content-type-options"]).toBe("nosniff");
+  // The service worker asks for the pictures itself, and that is a connection.
+  const sources = (name: string) =>
+    headers["content-security-policy"].split(";").find((rule) => rule.trim().startsWith(name)) ?? "";
+  for (const host of ["upload.wikimedia.org", "ovc.catastro.meh.es"])
+    for (const rule of ["img-src", "connect-src"]) expect(sources(rule)).toContain(host);
   expect(headers["strict-transport-security"]).toContain("max-age");
 });
 
 test("the world is served to be kept", async ({ request }) => {
-  const tile = await request.get("/world/tiles/0_0.bin");
-  expect(tile.ok()).toBe(true);
-  expect(tile.headers()["cache-control"]).toMatch(/max-age=\d+/);
+  for (const path of ["/world/tiles/0_0.bin", "/materials/brick.webp", "/people/people.bin"]) {
+    const file = await request.get(path);
+    expect(file.ok()).toBe(true);
+    expect(file.headers()["cache-control"]).toMatch(/max-age=[1-9]\d+/);
+  }
 });
 
 test("without a database the game works as a guest", async ({ request }) => {

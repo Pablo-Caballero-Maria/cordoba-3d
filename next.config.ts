@@ -9,12 +9,20 @@ import { deploymentOptions, securityHeaders, type SecurityOptions } from "./src/
  * saved games). withSerwist keeps esbuild, which builds the service worker, out of the server bundle.
  */
 
+/** Where the pictures of the monuments and of the façades come from. */
+const PICTURES = [
+  "https://upload.wikimedia.org",
+  "https://thumb.wikimedia.org",
+  "https://ovc.catastro.meh.es",
+];
+
 /** What the game needs on top of the base policy. */
 const SITE_SECURITY: SecurityOptions = {
   extra: {
-    // Pictures of the monuments and of the façades, and the national orthophoto the workers download.
-    "img-src": ["https://upload.wikimedia.org", "https://thumb.wikimedia.org", "https://ovc.catastro.meh.es"],
-    "connect-src": ["https://www.ign.es", "https://api.open-meteo.com", "blob:"],
+    "img-src": PICTURES,
+    // The workers download the national orthophoto. The service worker downloads the pictures too, and what it
+    // asks for counts as a connection, not as an image.
+    "connect-src": ["https://www.ign.es", "https://api.open-meteo.com", ...PICTURES, "blob:"],
     "worker-src": ["blob:"],
   },
 };
@@ -31,7 +39,7 @@ const baseConfig = (phase: string): NextConfig => ({
       // The world only changes when the pipeline runs again: browsers may keep it for a day and use it
       // while they check for a new one.
       {
-        source: "/world/(.*)",
+        source: "/:folder(world|materials|people)/:file*",
         headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }],
       },
     ];

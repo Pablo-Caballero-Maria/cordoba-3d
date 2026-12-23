@@ -69,7 +69,9 @@ describe("the service worker's requests", () => {
   it("are told apart", () => {
     expect(isApi(info("/api/account"))).toBe(true);
     expect(isPage(info("/fuentes", "navigate"))).toBe(true);
-    expect(isWorld(info("/world/tiles/0_0.bin"))).toBe(true);
+    for (const path of ["/world/tiles/0_0.bin", "/materials/brick.webp", "/people/people.bin"])
+      expect(isWorld(info(path))).toBe(true);
+    expect(isWorld(info("/fuentes"))).toBe(false);
     expect(isPhoto(info("https://upload.wikimedia.org/a.jpg"))).toBe(true);
     expect(isForeignData(info("https://upload.wikimedia.org/a.jpg"))).toBe(false);
     expect(isForeignData(info("https://api.open-meteo.com/v1/forecast"))).toBe(true);
