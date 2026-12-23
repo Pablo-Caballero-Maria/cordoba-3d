@@ -6,6 +6,7 @@ import type { Network } from "@/lib/world/network";
 import { Way } from "@/lib/world/styles";
 import type { Bus } from "@/lib/game/transit";
 import type { Collision } from "../collision";
+import type { Sight } from "../sight";
 import { poseAt } from "@/lib/world/people";
 import { Crowd, type Cast } from "./people";
 import { BUS, FAR_VEHICLE, PAINTS, VEHICLES, createFleet } from "./vehicles";
@@ -53,6 +54,9 @@ const SPEEDS: Record<number, number> = {
   [Way.Residential]: 7,
   [Way.Living]: 4,
 };
+
+/** Metres of the biggest side of a person, a car and a bus. */
+const [PERSON, CAR, COACH] = [1.95, 4.6, 12.2];
 
 const UP = new Vector3(0, 1, 0);
 const EAST = new Vector3(1, 0, 0);
@@ -139,7 +143,13 @@ export class Traffic extends Movers<Driver> {
   private readonly one = new Vector3(1, 1, 1);
   private readonly spot = new Vector3();
 
-  constructor(network: Network, collision: Collision, paint: MeshStandardMaterial, size: number) {
+  constructor(
+    network: Network,
+    collision: Collision,
+    paint: MeshStandardMaterial,
+    size: number,
+    private readonly sight: Sight,
+  ) {
     super(network, collision, 420, size);
     // The three shapes from near, and then the same three from afar.
     this.fleets = [false, true].flatMap((far) =>
@@ -197,6 +207,7 @@ export class Traffic extends Movers<Driver> {
       const back = this.collision.floorAt(driver.x - sin * 1.3, driver.z - cos * 1.3, driver.y + 0.6);
       driver.y = lerp(driver.y, (front + back) / 2, 1 - Math.exp(-dt * 12));
       driver.pitch = lerp(driver.pitch, clamp((back - front) / 2.6, -0.4, 0.4), 1 - Math.exp(-dt * 8));
+      if (!this.sight.sees(driver.x, driver.y, driver.z, CAR, true)) return;
       this.turn.setFromAxisAngle(UP, driver.heading).multiply(this.tilt.setFromAxisAngle(EAST, driver.pitch));
       this.matrix.compose(this.spot.set(driver.x, driver.y, driver.z), this.turn, this.one);
       const far = this.spot.distanceToSquared(focus) > FAR_VEHICLE ** 2;
@@ -207,6 +218,7 @@ export class Traffic extends Movers<Driver> {
     });
     this.fleets.forEach((fleet, shape) => {
       fleet.count = counts[shape];
+      fleet.visible = fleet.count > 0;
       fleet.instanceMatrix.needsUpdate = true;
       if (fleet.instanceColor) fleet.instanceColor.needsUpdate = true;
     });
@@ -255,6 +267,7 @@ export class Passers extends Movers<Passer> {
     private readonly cast: Cast,
     size: number,
     near: number,
+    private readonly sight: Sight,
   ) {
     super(network, collision, 130, size);
     this.crowd = new Crowd(cast, Math.ceil(size / 16) + 8, near);
@@ -326,7 +339,8 @@ export class Passers extends Movers<Passer> {
       walker.phase += walker.talking ? dt : (dt * walker.pace) / (moves.walk.speed * walker.size);
       const move = !walker.talking ? moves.walk : Math.floor(walker.phase / 9) % 2 ? moves.idle : moves.talk;
       const seen = Math.hypot(walker.x - eye.x, walker.y + 1 - eye.y, walker.z - eye.z);
-      if (seen > 1.3) this.crowd.add(walker.who, walker, poseAt(move, walker.phase), seen);
+      if (seen > 1.3 && this.sight.sees(walker.x, walker.y, walker.z, PERSON))
+        this.crowd.add(walker.who, walker, poseAt(move, walker.phase), seen);
     });
     this.crowd.finish();
   }
@@ -346,6 +360,7 @@ export class Buses {
   constructor(
     private readonly collision: Collision,
     paint: MeshStandardMaterial,
+    private readonly sight: Sight,
   ) {
     this.mesh = createFleet(VEHICLES[BUS], 60, paint);
   }
@@ -375,12 +390,14 @@ export class Buses {
       at.z = lerp(at.z, goal.z, grip);
       at.heading = turnTowards(at.heading, bus.heading, 1 - Math.exp(-dt * 2.4));
       at.y = lerp(at.y, this.collision.floorAt(at.x, at.z, at.y + 0.8), 1 - Math.exp(-dt * 6));
+      if (!this.sight.sees(at.x, at.y, at.z, COACH, true)) continue;
       this.mesh.setMatrixAt(shown, matrix.makeRotationY(at.heading).setPosition(at.x, at.y, at.z));
       this.mesh.setColorAt(shown, PAINT.set("#3f9b57"));
       shown += 1;
     }
     for (const id of this.heights.keys()) if (!seen.has(id)) this.heights.delete(id);
     this.mesh.count = shown;
+    this.mesh.visible = shown > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }

@@ -3,6 +3,7 @@ import { Footprints, Plane, Signpost } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { worldFile } from "@/lib/world/address";
 import { setGoal, travelTo } from "@/components/game/actions";
 import { CATEGORY_ICONS } from "@/components/ui/categories";
 import { Panel } from "@/components/ui/Panel";
@@ -17,8 +18,11 @@ export function SearchPanel() {
   const places = useGame((state) => state.data?.places);
   const { data: streets } = useQuery({
     queryKey: ["streets"],
-    queryFn: async ({ signal }) =>
-      (await fetch("/world/streets.json", { signal })).json() as Promise<Street[]>,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(worldFile("streets.json"), { signal });
+      if (!response.ok) throw new Error(`streets.json: ${response.status}`);
+      return (await response.json()) as Street[];
+    },
   });
   const results = useMemo(() => {
     if (!places) return [];

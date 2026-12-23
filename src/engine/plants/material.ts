@@ -15,16 +15,15 @@ export type Sheet = IUniform<Texture | null>;
 const HEAD = /* glsl */ `
 attribute vec4 dye;
 varying vec4 vDye;
+varying vec3 vGreen;
 varying vec3 vPlace;
 varying vec2 vLeaf;
-varying float vLuck;
 uniform float uTime, uWind;
 `;
 
 const BEGIN = /* glsl */ `
 vec3 transformed = position;
 vec4 root = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-vLuck = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
 vPlace = (instanceMatrix * vec4(position, 1.0)).xyz;
 // The whole tree sways a little and each sprig trembles on its own.
 float gust = sin(uTime * 1.1 + root.x * 0.13 + root.z * 0.09) + 0.5 * sin(uTime * 2.3 + root.x);
@@ -33,6 +32,11 @@ float loose = dye.a > 0.5 ? 1.0 : 0.0;
 transformed.xz += uWind * (gust * 0.012 * position.y * position.y + shiver * 0.0045 * loose);
 transformed.y += uWind * shiver * 0.003 * loose;
 vDye = dye;
+#ifdef USE_INSTANCING_COLOR
+vGreen = instanceColor;
+#else
+vGreen = vec3(1.0);
+#endif
 vLeaf = uv;`;
 
 /** The further away, the more each picture blurs: without this the crowns would thin out. */
@@ -62,21 +66,21 @@ export function createPlantMaterials(
   surface.onBeforeCompile = (shader) =>
     patchShader(shader, uniforms, {
       vertexHead: HEAD,
-      fragmentHead: `uniform float uNight, uSunshine;\nuniform vec3 uSunward;\nuniform sampler2D uSheet;\nvarying vec4 vDye;\nvarying vec3 vPlace;\nvarying vec2 vLeaf;\nvarying float vLuck;\n${NOISE}\n${LAMPLIGHT}\n#ifdef RICH\n${STUFF}\n#endif\n`,
+      fragmentHead: `uniform float uNight, uSunshine;\nuniform vec3 uSunward;\nuniform sampler2D uSheet;\nvarying vec4 vDye;\nvarying vec3 vGreen;\nvarying vec3 vPlace;\nvarying vec2 vLeaf;\n${NOISE}\n${LAMPLIGHT}\n#ifdef RICH\n${STUFF}\n#endif\n`,
       vertex: { begin_vertex: BEGIN },
       fragment: {
         map_fragment: /* glsl */ `
           ${CUT}
           bool leafy = vDye.a > 0.5 && vDye.a < 1.5;
-          // No two trees are the same green.
-          vec3 mood = mix(vec3(0.82, 0.9, 0.78), vec3(1.2, 1.1, 1.0), vLuck);
-          diffuseColor = leafy ? vec4(sprig.rgb * vDye.rgb * mood, sprig.a) : vec4(vDye.rgb, 1.0);
+          diffuseColor = leafy ? vec4(sprig.rgb * vDye.rgb * vGreen, sprig.a) : vec4(vDye.rgb, 1.0);
           #ifdef RICH
           if (vDye.a < 0.5) {
             vec2 bark = vec2(abs(vNormal.x) > 0.6 ? vPlace.z : vPlace.x, vPlace.y);
             diffuseColor.rgb *= stuff(${layer("bark")}, bark, dFdx(bark), dFdy(bark)).gain;
           }
           #endif`,
+        // The colour of each tree is only that of its leaves.
+        color_fragment: "",
         roughnessmap_fragment: "float roughnessFactor = leafy ? 0.62 : vDye.a > 1.5 ? 0.5 : 0.95;",
         // Leaves are lit alike on both sides.
         normal_fragment_begin: "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;",

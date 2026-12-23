@@ -1,9 +1,8 @@
 /** Lamps, benches, bins, traffic lights and parked cars around the player. */
 import {
   Color,
-  DynamicDrawUsage,
+  ConeGeometry,
   Group,
-  InstancedMesh,
   Matrix4,
   Quaternion,
   Vector3,
@@ -17,12 +16,18 @@ import { Prop } from "@/lib/world/styles";
 import type { Transit } from "@/lib/game/transit";
 import type { Collision } from "./collision";
 import { FAR_VEHICLE, PAINTS, VEHICLES } from "./actors/vehicles";
+import { Flock } from "./flock";
 import { IRON, Kit, LAMP, MARBLE, STONE, Stuff, type Finish } from "./kit";
+import type { Hideable } from "./occlusion";
 import { distanceToTile, type World } from "./world";
 
 const WOOD: Finish = { colour: "#7a5636" };
 const GREY: Finish = { colour: "#8d9193", stuff: Stuff.Metal };
+const WICKER: Finish = { colour: "#8c6f4e" };
 const WATER: Finish = { colour: "#4f8fa3", stuff: Stuff.Glass };
+
+/** Mostly the colour of raw cloth. */
+const PARASOLS = ["#e9e2d0", "#efe9da", "#e4dbc4", "#f2eee4", "#8e2f2a", "#e9e2d0", "#2f5a45"];
 
 /** The council's containers: packaging, paper, glass, organic and the rest. */
 const BINS = ["#5f6b62", "#e0b92c", "#2f69ad", "#3f8a4a", "#8a5a34"];
@@ -166,10 +171,47 @@ function stop(): BufferGeometry {
     .build();
 }
 
-interface Pool {
-  mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
-  count: number;
-  reach: number;
+/** A bar's table with its four chairs, as the breweries give them away. */
+function table(): Kit {
+  const kit = new Kit();
+  kit.cylinder(0, 0, 0, 0.03, 0.03, 0.72, GREY, 6).cylinder(0, 0, 0, 0.2, 0.24, 0.03, GREY, 10);
+  kit.box(0, 0.72, 0, 0.72, 0.03, 0.72, { colour: "#b9bdbe", stuff: Stuff.Metal });
+  for (let side = 0; side < 4; side++) {
+    const turn = (side * Math.PI) / 2 + 0.12;
+    const at = (x: number, z: number): [number, number] => [
+      Math.cos(turn) * x + Math.sin(turn) * z,
+      -Math.sin(turn) * x + Math.cos(turn) * z,
+    ];
+    const [sx, sz] = at(0, 0.72);
+    kit.box(sx, 0.43, sz, 0.42, 0.035, 0.42, WICKER, turn);
+    const [bx, bz] = at(0, 0.93);
+    kit.box(bx, 0.5, bz, 0.42, 0.36, 0.03, WICKER, turn);
+    for (const [x, z, tall] of [
+      [-0.19, 0.53, 0.43],
+      [0.19, 0.53, 0.43],
+      [-0.19, 0.93, 0.86],
+      [0.19, 0.93, 0.86],
+    ]) {
+      const [lx, lz] = at(x, z);
+      kit.cylinder(lx, 0, lz, 0.013, 0.013, tall, GREY, 5);
+    }
+  }
+  return kit;
+}
+
+/** The same under a square parasol, whose cloth takes the colour of each one. */
+function parasol(): BufferGeometry {
+  const cloth = new ConeGeometry(1.75, 0.5, 4, 1, true).rotateY(Math.PI / 4);
+  const under = new ConeGeometry(1.74, 0.49, 4, 1, true).rotateY(Math.PI / 4).scale(-1, 1, 1);
+  const kit = table()
+    .cylinder(0, 0, 0, 0.026, 0.026, 2.62, { colour: "#d8d4c8", stuff: Stuff.Metal }, 7)
+    .add(cloth, body, new Matrix4().setPosition(0, 2.4, 0))
+    .add(under, body, new Matrix4().setPosition(0, 2.39, 0));
+  for (let side = 0; side < 4; side++) {
+    const turn = (side * Math.PI) / 2;
+    kit.box(Math.sin(turn) * 1.235, 2.02, Math.cos(turn) * 1.235, 2.47, 0.14, 0.012, body, turn);
+  }
+  return kit.build();
 }
 
 /** The shapes of the cars, and those they have from afar. */
@@ -180,7 +222,7 @@ const STEP = 18;
 
 export class Props {
   readonly group = new Group();
-  private readonly pools = new Map<number, Pool>();
+  private readonly flocks = new Map<number, { flock: Flock; reach: number }>();
   private readonly last = new Vector3(Infinity, 0, 0);
   private stale = true;
   private readonly colour = new Color();
@@ -196,14 +238,9 @@ export class Props {
     share: number,
   ) {
     const add = (kind: number, shape: BufferGeometry, size: number, reach: number, material = kit): void => {
-      const mesh = new InstancedMesh(shape, material, size);
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.frustumCulled = false;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.count = 0;
-      this.group.add(mesh);
-      this.pools.set(kind, { mesh, count: 0, reach: reach * share });
+      const flock = new Flock(shape, material, size, { side: Math.max(reach / 3, 50) });
+      this.group.add(flock.group);
+      this.flocks.set(kind, { flock, reach: reach * share });
     };
     add(Prop.Lamp, lamp(), 1400, 420);
     add(Prop.Lantern, lantern(), 1200, 300);
@@ -216,10 +253,16 @@ export class Props {
     add(Prop.Bollard, bollard(), 900, 110);
     add(Prop.BikeRack, rack(), 100, 150);
     add(Prop.DrinkingWater, tap(), 60, 170);
+    add(Prop.Table, table().build(), 500, 140);
+    add(Prop.Parasol, parasol(), 400, 260);
     for (let shape = 0; shape < 3; shape++) {
       add(CARS + shape, VEHICLES[shape].geometry, 240, 480, paint);
       add(FAR_CARS + shape, VEHICLES[shape].far, 1500, 480, paint);
     }
+  }
+
+  get hideables(): Hideable[] {
+    return [...this.flocks.values()].flatMap(({ flock }) => flock.hideables);
   }
 
   refresh(): void {
@@ -230,7 +273,7 @@ export class Props {
     if (!this.stale && this.last.distanceToSquared(focus) < STEP ** 2) return;
     this.stale = false;
     this.last.copy(focus);
-    for (const pool of this.pools.values()) pool.count = 0;
+    for (const { flock } of this.flocks.values()) flock.start();
     for (const view of this.world.tiles.values()) {
       if (distanceToTile(focus, view.col, view.row) > 480) continue;
       const { spots, kinds } = view.data.props;
@@ -251,12 +294,7 @@ export class Props {
       if (Math.hypot(x - focus.x, z - focus.z) < 260)
         this.put(Prop.BusStop, x, this.collision.terrainAt(x, z), z, 0, focus, 0);
     }
-    for (const { mesh, count } of this.pools.values()) {
-      mesh.count = count;
-      mesh.visible = count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    for (const { flock } of this.flocks.values()) flock.finish();
   }
 
   private put(
@@ -268,23 +306,18 @@ export class Props {
     focus: Vector3,
     variant: number,
   ): void {
-    const pool = this.pools.get(kind);
-    if (!pool || pool.count >= pool.mesh.instanceMatrix.count) return;
-    if (Math.hypot(x - focus.x, z - focus.z) > pool.reach) return;
+    const pool = this.flocks.get(kind);
+    if (!pool || Math.hypot(x - focus.x, z - focus.z) > pool.reach) return;
     MATRIX.compose(SPOT.set(x, y, z), TURN.setFromAxisAngle(UP, angle), ONE);
-    pool.mesh.setMatrixAt(pool.count, MATRIX);
     if (kind >= CARS) this.colour.set(PAINTS[Math.floor(hash(variant * 1.9 + 5) * PAINTS.length)]);
     else if (kind === Prop.Container || kind === Prop.Bin) this.colour.set(BINS[variant] ?? BINS[0]);
+    else if (kind === Prop.Parasol) this.colour.set(PARASOLS[variant % PARASOLS.length]);
     else this.colour.set("#ffffff");
-    pool.mesh.setColorAt(pool.count, this.colour);
-    pool.count += 1;
+    pool.flock.add(MATRIX, this.colour);
   }
 
   dispose(): void {
-    for (const { mesh } of this.pools.values()) {
-      mesh.geometry.dispose();
-      mesh.dispose();
-    }
+    for (const { flock } of this.flocks.values()) flock.dispose();
   }
 }
 

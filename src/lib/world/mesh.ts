@@ -5,6 +5,7 @@
  * Positions are whole units of 5 cm from the tile's corner, so a vertex takes 34 bytes.
  */
 import { UNIT } from "./constants";
+import { intoPatches } from "./patches";
 import { Style } from "./styles";
 
 export interface MeshArrays {
@@ -22,6 +23,9 @@ export interface MeshArrays {
   /** The number of the building in its tile plus one, or 0. */
   owner: Uint16Array;
   index: Uint32Array;
+  /** Where the triangles of each patch of ground are, and its box (./patches.ts). */
+  spans: Uint32Array;
+  boxes: Int16Array;
 }
 
 export type Look = readonly [style: number, seed: number, floors: number];
@@ -105,7 +109,8 @@ export class MeshBuilder {
 
   /**
    * A vertical wall from a to b (seen from outside, a is on the left), in units. A long wall may come in
-   * pieces: `from` and `to` are the shares of it that this one covers.
+   * pieces: `from` and `to` are the shares of it that this one covers. If it is part of a curved wall, `before`
+   * is how much of that wall comes before it and `whole` how long all of it is.
    */
   wall(
     [ax, az, bx, bz]: readonly [ax: number, az: number, bx: number, bz: number],
@@ -115,6 +120,8 @@ export class MeshBuilder {
     grid: Grid = BLIND,
     from = 0,
     to = 1,
+    before = 0,
+    whole = 0,
   ): void {
     const length = Math.hypot(bx - ax, bz - az);
     if (length < 0.5 || top <= bottom) return;
@@ -129,7 +136,8 @@ export class MeshBuilder {
       [from, top],
     ]) {
       const point: Point = [Math.round(ax + (bx - ax) * share), y, Math.round(az + (bz - az) * share)];
-      this.vertex(point, normal, [length * share, y - ground, height, length], look, 0, tint, grid);
+      const along = before + length * share;
+      this.vertex(point, normal, [along, y - ground, height, whole || length], look, 0, tint, grid);
     }
     this.index.set([first, first + 1, first + 2, first, first + 2, first + 3], this.indices);
     this.indices += 6;
@@ -235,15 +243,16 @@ export class MeshBuilder {
   /** The arrays at their final size. */
   build(): MeshArrays {
     const size = this.vertices * 4;
+    const position = this.position.slice(0, size);
     return {
-      position: this.position.slice(0, size),
+      position,
       normal: this.normal.slice(0, size),
       facade: this.facade.slice(0, size),
       look: this.look.slice(0, size),
       tint: this.tint.slice(0, size),
       grid: this.grid.slice(0, size),
       owner: this.owners.slice(0, this.vertices),
-      index: this.index.slice(0, this.indices),
+      ...intoPatches(position, this.index.subarray(0, this.indices)),
     };
   }
 }

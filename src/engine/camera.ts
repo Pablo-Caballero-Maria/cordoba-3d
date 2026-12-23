@@ -4,6 +4,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { clamp, lerp, turnTowards } from "@/lib/world/geometry";
 import type { Mode, Player } from "./actors/player";
 import type { Collision } from "./collision";
+import { LAYERS } from "./sun";
 
 const REACH: Record<Mode, [low: number, normal: number, high: number]> = {
   walk: [1.6, 4.6, 14],
@@ -30,6 +31,7 @@ export class CameraRig {
     aspect: number,
   ) {
     this.camera = new PerspectiveCamera(62, aspect, 0.12, 60_000);
+    this.camera.layers.enable(LAYERS.sharp);
   }
 
   /** The next frame starts where the player is, without travelling there. */

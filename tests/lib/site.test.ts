@@ -9,7 +9,9 @@ import {
   securityHeaders,
 } from "@/lib/security-headers";
 import { siteUrl } from "@/lib/site";
+import { worldFile } from "@/lib/world/address";
 import { readStored, store } from "@/lib/storage";
+import { WORLD_CACHE, WORLD_ESSENTIALS, isOldWorld } from "@/sw/pages";
 import { isApi, isForeignData, isPage, isPhoto, isWorld, withRequestUrl } from "@/sw/requests";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -56,6 +58,17 @@ describe("the security headers", () => {
     expect(permissionsPolicy()).toContain("camera=()");
     expect(securityHeaders().map(({ key }) => key)).toContain("Strict-Transport-Security");
     expect(deploymentOptions({ VERCEL: "1", VERCEL_ENV: "preview" })).toEqual({ preview: true, https: true });
+  });
+});
+
+describe("the service worker's copies of the city", () => {
+  it("are of one version, and the others go", () => {
+    expect(WORLD_ESSENTIALS).toContain(worldFile("world.json"));
+    expect(new Set(WORLD_ESSENTIALS.map((url) => url.split("?")[1])).size).toBe(1);
+    expect(["world", "world-1", WORLD_CACHE, "pages", "worlds"].filter(isOldWorld)).toEqual([
+      "world",
+      "world-1",
+    ]);
   });
 });
 

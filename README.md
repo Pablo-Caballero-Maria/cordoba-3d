@@ -25,13 +25,13 @@
 </div>
 
 Cada edificio está donde está y mide lo que mide: la planta, los pisos, el uso, el año y los portales salen del
-Catastro, y las alturas, del LiDAR del IGN. En el centro, además, cada fachada lleva los colores, el material y los
-balcones que se ven en su fotografía oficial. Un _pipeline_ en Python convierte todo eso en teselas binarias, y la web
+Catastro, y las alturas y los tejados, del LiDAR del IGN. Nueve de cada diez llevan además los colores, el material y
+los balcones que se ven en su fotografía oficial. Un _pipeline_ en Python convierte todo eso en teselas binarias, y la web
 las dibuja con three.js.
 
 | Edificios | Con los colores de su foto | Portales con número | Árboles | Lugares que descubrir | Superficie                                         |
 | :-------: | :------------------------: | :-----------------: | :-----: | :-------------------: | :------------------------------------------------- |
-|  23 610   |           6 418            |       21 972        | 75 877  |          330          | 9 × 8 km de ciudad, más Medina Azahara y la sierra |
+|  23 610   |           20 899           |       21 946        | 319 735 |          330          | 9 × 8 km de ciudad, más Medina Azahara y la sierra |
 
 ## Qué se puede hacer
 

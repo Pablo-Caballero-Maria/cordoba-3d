@@ -46,6 +46,8 @@ const AREAS: Partial<Record<number, number>> = {
   [Surface.Court]: GroundStuff.Asphalt,
   [Surface.Concrete]: GroundStuff.Asphalt,
   [Surface.Pool]: GroundStuff.Asphalt,
+  // The bed of the fountains: whatever it is, nothing grows there.
+  [Surface.Water]: GroundStuff.Asphalt,
 };
 
 const PAVINGS: Record<number, number> = {

@@ -9,8 +9,24 @@ uv run cordoba-pipeline --no-download  # solo con lo que ya está en la caché
 uv run cordoba-pipeline --no-photos    # sin volver a escribir las fotos aéreas
 ```
 
-Las descargas se guardan en `pipeline/.cache` (unos 2,5 GB) y no se repiten. Para actualizar una fuente, borra su
+Las descargas se guardan en `pipeline/.cache` (unos 3 GB, y 4 GB más con el LiDAR) y no se repiten. Para actualizar una fuente, borra su
 fichero de `.cache/raw`.
+
+Al publicar una ciudad reconstruida hay que subir `WORLD_VERSION` en `src/lib/world/address.ts`: es lo que hace que los
+navegadores descarten la que tenían guardada.
+
+## El LiDAR
+
+Es opcional: sin él, los tejados se deducen de un modelo de 2,5 m. Con él, tejados, patios y árboles son los que midió el
+IGN en 2024. Pesa 4 GB y **se descarga a mano**, porque el Centro de Descargas no permite automatizar sus botones:
+
+1. Entra en el [Centro de Descargas del CNIG](https://centrodedescargas.cnig.es/CentroDescargas/buscar-mapa) y busca el
+   producto «LiDAR 3.ª cobertura» en la zona de Córdoba.
+2. Añade los ficheros a la cesta (hasta 20 cada vez sin cuenta) y descárgalos uno a uno o todos juntos con Open Web
+   Start.
+3. Déjalos en `pipeline/.cache/raw/lidar`, con su nombre: `PNOA_2024_AND_343-4194_H30_NPC02.LAZ`. El nombre dice la
+   esquina noroeste en kilómetros; la ciudad va de 339 a 347 y de 4191 a 4199.
+4. `uv run cordoba-pipeline --no-download`. Los ficheros nuevos se leen solos y los que están a medias se saltan.
 
 ## Las fachadas
 
@@ -37,6 +53,8 @@ dice que no: espera una hora y vuelve a lanzarlo, que sigue donde estaba. **No l
 | `config.py` | Los límites de la ciudad, las teselas y las carpetas |
 | `download.py` | Las descargas, con reintentos |
 | `catastro.py`, `osm.py`, `grids.py` | Leen el Catastro, OpenStreetMap y los modelos de alturas |
+| `lidar.py`, `planes.py` | El LiDAR en celdas de medio metro y los planos de cada tejado |
+| `sunlight.py` | Quita la bruma y las sombras de la foto aérea |
 | `buildings.py`, `roofs.py` | Volúmenes de los edificios y tejados inclinados |
 | `addresses.py`, `fronts.py` | Los portales, los carteles y a qué da cada muro |
 | `photos.py`, `facades.py`, `looks.py` | Las fotos de las fachadas, lo que se lee en ellas y el aspecto de cada edificio |

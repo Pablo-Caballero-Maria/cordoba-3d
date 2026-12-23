@@ -284,6 +284,9 @@ def trees(frame: Frame, every: Trees) -> dict[str, np.ndarray]:
         "treePlan": plan.ravel(),
         "treeHeight": np.clip(np.round(every.height[here] * 5), 5, 255).astype(np.uint8),
         "treeSpecies": every.species[here].astype(np.uint8),
+        # Fifths of a metre, like the height; 0 is the usual one for that species.
+        "treeWidth": np.clip(np.round(every.width[here] * 5), 0, 255).astype(np.uint8),
+        "treeColour": np.clip(np.round(every.colour[here]), 0, 255).astype(np.uint8).ravel(),
     }
 
 

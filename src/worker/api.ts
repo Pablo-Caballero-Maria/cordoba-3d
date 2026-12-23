@@ -1,8 +1,11 @@
 /** What the world's workers do. The page calls it through comlink (client.ts). */
 import { transfer } from "comlink";
 
+import { figure, type Figure } from "@/lib/sculpt/figures";
+import type { Skin } from "@/lib/sculpt/sculpt";
+import { worldFile } from "@/lib/world/address";
 import { buildTile, transferables, type BuiltTile } from "@/lib/world/build-tile";
-import { ORIGIN, TILE_SIZE, UNIT, tileKey } from "@/lib/world/constants";
+import { TILE_SIZE, UNIT, tileKey } from "@/lib/world/constants";
 import { load } from "@/lib/world/format";
 import type { Box } from "@/lib/world/info";
 import { nearestOnSegment } from "@/lib/world/geometry";
@@ -18,8 +21,15 @@ export interface Placed {
   kinds: Uint8Array;
 }
 
+export interface PlacedTrees extends Placed {
+  /** Metres across each crown; 0 if nobody has measured it. */
+  widths: Float32Array;
+  /** The colour (red, green and blue) of each crown in the aerial photo; black if it does not show it. */
+  colours: Uint8Array;
+}
+
 export interface LoadedTile extends BuiltTile {
-  trees: Placed;
+  trees: PlacedTrees;
   props: Placed;
   owners: Owner[];
   /** The streets of the portals and what the signs say. */
@@ -60,7 +70,7 @@ const known = new Set<string>();
 
 const readTile = (col: number, row: number): Promise<Tile> =>
   tiles.get(tileKey(col, row), async () =>
-    toTile(col, row, await load<TileMeta>(`/world/tiles/${tileKey(col, row)}.bin`)),
+    toTile(col, row, await load<TileMeta>(worldFile(`tiles/${tileKey(col, row)}.bin`))),
   );
 
 async function fetchImage(url: string): Promise<ImageBitmap | null> {
@@ -69,7 +79,7 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
 }
 
 const readPhoto = (col: number, row: number): Promise<ImageBitmap | null> =>
-  photos.get(tileKey(col, row), () => fetchImage(`/world/photo/${tileKey(col, row)}.webp`));
+  photos.get(tileKey(col, row), () => fetchImage(worldFile(`photo/${tileKey(col, row)}.webp`)));
 
 /** The tiles a patch touches, among those that exist. */
 function touched(patch: Patch): [number, number][] {
@@ -83,26 +93,7 @@ function touched(patch: Patch): [number, number][] {
   return found;
 }
 
-/** The IGN's orthophoto of a patch at its full detail (25 cm), straight from its public service. */
-function finePhotoUrl(patch: Patch, pixels: number): string {
-  const x0 = ORIGIN.x + patch.x;
-  const y1 = ORIGIN.y - patch.z;
-  const query = new URLSearchParams({
-    service: "WMS",
-    version: "1.3.0",
-    request: "GetMap",
-    layers: "OI.OrthoimageCoverage",
-    styles: "",
-    crs: "EPSG:25830",
-    bbox: [x0, y1 - patch.size, x0 + patch.size, y1].join(","),
-    width: String(pixels),
-    height: String(pixels),
-    format: "image/jpeg",
-  });
-  return `https://www.ign.es/wms-inspire/pnoa-ma?${query}`;
-}
-
-function place(tile: Tile, heights: Float32Array): { trees: Placed; props: Placed } {
+function place(tile: Tile, heights: Float32Array): { trees: PlacedTrees; props: Placed } {
   const spots = (plan: Int16Array, last: (i: number) => number): Float32Array => {
     const placed = new Float32Array((plan.length / 2) * 4);
     for (let i = 0; i < plan.length / 2; i++) {
@@ -113,7 +104,12 @@ function place(tile: Tile, heights: Float32Array): { trees: Placed; props: Place
     return placed;
   };
   return {
-    trees: { spots: spots(tile.treePlan, (i) => tile.treeHeight[i] / 5), kinds: tile.treeSpecies.slice() },
+    trees: {
+      spots: spots(tile.treePlan, (i) => tile.treeHeight[i] / 5),
+      kinds: tile.treeSpecies.slice(),
+      widths: Float32Array.from(tile.treeWidth, (width) => width / 5),
+      colours: tile.treeColour.slice(),
+    },
     props: {
       spots: spots(tile.propPlan, (i) => (tile.propHead[i * 3 + 1] / 256) * Math.PI * 2),
       kinds: tile.propHead.slice(),
@@ -133,7 +129,7 @@ export const worldWorker = {
     const { trees, props } = place(tile, built.heights);
     const { owners, names, signs = [] } = tile.meta;
     const loaded: LoadedTile = { ...built, trees, props, owners, names, signs };
-    const placed = [trees.spots, trees.kinds, props.spots, props.kinds].map(
+    const placed = [trees.spots, trees.kinds, trees.widths, trees.colours, props.spots, props.kinds].map(
       (view) => view.buffer as ArrayBuffer,
     );
     return transfer(loaded, [...transferables(built), ...placed]);
@@ -150,7 +146,7 @@ export const worldWorker = {
   },
 
   /** The ground of a patch, as a picture ready to be a texture. */
-  async paint(patch: Patch, pixels: number, mode: GroundMode, fine: boolean): Promise<ImageBitmap> {
+  async paint(patch: Patch, pixels: number, mode: GroundMode, roofs: boolean): Promise<ImageBitmap> {
     const canvas = new OffscreenCanvas(pixels, pixels);
     const pen = canvas.getContext("2d", { alpha: false });
     if (!pen) throw new Error("No canvas in this worker");
@@ -159,19 +155,7 @@ export const worldWorker = {
       Promise.all(spots.map(([col, row]) => readTile(col, row))),
       Promise.all(spots.map(([col, row]) => readPhoto(col, row).catch(() => null))),
     ]);
-    paintGround(pen, patch, pixels, found, pictures, mode);
-    if (mode === "photo" && fine) {
-      const detail = await fetchImage(
-        finePhotoUrl(patch, Math.min(pixels, Math.round(patch.size * 4))),
-      ).catch(() => null);
-      if (detail) {
-        // The same light the pipeline gives to the stored pictures.
-        pen.filter = "brightness(1.22) saturate(1.12)";
-        pen.drawImage(detail, 0, 0, pixels, pixels);
-        pen.filter = "none";
-        detail.close();
-      }
-    }
+    paintGround(pen, patch, pixels, found, pictures, mode, roofs);
     const picture = canvas.transferToImageBitmap();
     return transfer(picture, [picture]);
   },
@@ -202,9 +186,15 @@ export const worldWorker = {
     return transfer(people, [people.poses.buffer, ...buffers]);
   },
 
+  /** One of the figures of the statues, sculpted. */
+  sculpt(name: Figure): Skin {
+    const skin = figure(name);
+    return transfer(skin, [skin.position.buffer, skin.normal.buffer, skin.index.buffer]);
+  },
+
   /** How lit every street of the city is at night, seen from above. */
   async lights(city: Box, width: number): Promise<ImageBitmap> {
-    const files = await Promise.all(["drive", "walk"].map((name) => load(`/world/${name}.bin`)));
+    const files = await Promise.all(["drive", "walk"].map((name) => load(worldFile(`${name}.bin`))));
     const height = Math.round((width * city.depth) / city.width);
     const canvas = new OffscreenCanvas(width, height);
     const pen = canvas.getContext("2d", { alpha: false });

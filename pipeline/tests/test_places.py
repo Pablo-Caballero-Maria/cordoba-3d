@@ -2,6 +2,7 @@ import shapely
 
 from cordoba_pipeline import places
 from cordoba_pipeline.config import ORIGIN
+from cordoba_pipeline.osm import Feature, Osm
 from cordoba_pipeline.places import Place
 
 X, Y = ORIGIN
@@ -55,3 +56,22 @@ def test_a_big_building_is_seen_from_further_away():
     assert big > 80
     assert small < 35
     assert alone == 40
+
+
+def test_a_place_goes_where_the_map_draws_it():
+    church = Feature(1, {"name": "Iglesia de San Pablo", "building": "church"}, shapely.box(X + 40, Y, X + 60, Y + 20))
+    stop = Feature(2, {"name": "Iglesia de San Pablo", "highway": "bus_stop"}, shapely.Point(X + 10, Y))
+    cross = Feature(3, {"name": "La cruz", "historic": "memorial", "wikidata": "Q7"}, shapely.Point(X + 325, Y))
+    osm = Osm(areas=[church], nodes=[stop, cross])
+    found = [
+        place("Iglesia de San Pablo"),
+        place("Cristo de los Faroles", 300, wikidata="Q7"),
+        place("Iglesia de San Pablo", 38),
+        place("Iglesia de San Pablo", 900),
+    ]
+    assert places.put_right(found, osm) == 2
+    assert church.shape.contains(shapely.Point(found[0].x, found[0].y))
+    assert found[1].x == X + 325
+    # At the door, and too far to be the same one.
+    assert found[2].x == X + 38
+    assert found[3].x == X + 900

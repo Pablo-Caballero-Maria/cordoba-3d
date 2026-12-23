@@ -3,7 +3,6 @@ import { BufferAttribute, BufferGeometry, Matrix4, ShapeUtils, Vector2 } from "t
 
 import { Way } from "@/lib/world/styles";
 import { IRON, Kit, LAMP, MARBLE, PALE_STONE, STONE, Stuff, type Finish } from "../kit";
-import { angel } from "./mezquita";
 import { archHole, polygon } from "./shapes";
 import { gameY, type BridgeRecord, type Site } from "./site";
 
@@ -124,7 +123,8 @@ export function buildRoman(site: Site, bridge: BridgeRecord): void {
   kit
     .box(px, my, pz, 1.4, 1.9, 1.1, PALE_STONE, line.turn)
     .box(px, my + 1.9, pz, 1.7, 0.25, 1.4, STONE, line.turn);
-  angel(kit, px, my + 2.1, pz, 1, MARBLE);
+  const turn = Math.atan2(mx - px, mz - pz);
+  site.stand("archangel", MARBLE, { x: px, y: my + 2.14, z: pz, size: 1.15, turn, reach: 900 });
   site.place(kit.build(), mx, mz, 5000);
 }
 

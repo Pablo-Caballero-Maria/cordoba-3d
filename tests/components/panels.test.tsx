@@ -49,7 +49,7 @@ function show(ui: ReactNode) {
 
 const answers = (routes: Record<string, unknown>) =>
   vi.stubGlobal("fetch", async (url: string) => {
-    const known = Object.keys(routes).find((path) => String(url).endsWith(path));
+    const known = Object.keys(routes).find((path) => String(url).split("?")[0].endsWith(path));
     return known ? Response.json(routes[known]) : new Response("{}", { status: 404 });
   });
 
@@ -68,6 +68,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the search", () => {
+  it("still finds places when the streets can't be downloaded", async () => {
+    answers({});
+    const { user } = show(<SearchPanel />);
+    await user.type(screen.getByRole("searchbox"), "puente romano");
+    expect((await screen.findAllByText(/Puente Romano/)).length).toBeGreaterThan(0);
+  });
+
   it("shows what is near before writing anything", async () => {
     answers({ "streets.json": [] });
     show(<SearchPanel />);

@@ -31,6 +31,7 @@ from . import (
     osm,
     places,
     props,
+    sunlight,
     tiles,
     transit,
     trees,
@@ -52,7 +53,8 @@ SOURCES = [
     {"name": "Dirección General del Catastro",
      "what": "Plantas, alturas, usos y años de los edificios, sus portales y las fotografías de sus fachadas",
      "url": "https://www.catastro.hacienda.gob.es/webinspire/index.html", "licence": "Reutilización con cita"},
-    {"name": "Instituto Geográfico Nacional", "what": "Ortofoto PNOA, relieve MDT05/MDT25 y alturas LiDAR MDSn",
+    {"name": "Instituto Geográfico Nacional",
+     "what": "Tejados y árboles medidos con LiDAR en 2024, ortofoto PNOA y relieve",
      "url": "https://pnoa.ign.es", "licence": "CC BY 4.0 scne.es"},
     {"name": "OpenStreetMap", "what": "Calles, parques, monumentos en 3D, árboles y mobiliario",
      "url": "https://www.openstreetmap.org/copyright", "licence": "ODbL"},
@@ -151,6 +153,8 @@ def build(with_photos: bool = True) -> None:
     heights = grids.load(river)
     say(f"read {len(cadastre.parts)} cadastre parts and {len(city_map.areas)} OSM areas")
 
+    say(f"{sunlight.prepare(heights.survey, every)} aerial pictures without shadows")
+
     handmade = landmarks.handmade_ground(city_map)
     city = buildings.build(cadastre, city_map, heights, every, handmade)
     outlines = {a.id: a.shape for a in city_map.areas}
@@ -172,8 +176,9 @@ def build(with_photos: bool = True) -> None:
         for piece in shapely.get_parts(shapely.union_all([handmade.buffer(2), landmarks.gates(city_map)]))
         if piece.geom_type == "Polygon"
     ]
-    wood = trees.find(city_map, heights, footprint_mask(heights.vegetation, [*footprints, *towers]), river, every)
-    furniture = props.every(city_map, streets, painted, footprints)
+    solid = [*footprints, *towers]
+    wood = trees.find(city_map, heights, footprint_mask(heights.vegetation, solid), river, every, solid)
+    furniture = props.every(city_map, streets, painted, footprints, wood.others)
     say(f"{len(streets)} streets, {len(wood.x)} trees, {len(furniture)} props")
 
     by_tile: dict = defaultdict(list)
@@ -194,10 +199,14 @@ def build(with_photos: bool = True) -> None:
     say(f"{len(every)} tiles, {size / 1e6:.1f} MB")
 
     with httpx.Client(headers=download.HEADERS, timeout=40, follow_redirects=True) as client:
-        found = places.build(cadastre, city.volumes, client)
+        found = places.build(cadastre, city.volumes, city_map, client)
     tiles.write(OUT / "places.json", found)
     tiles.write(OUT / "streets.json", street_index(streets))
-    tiles.write(OUT / "landmarks.json", landmarks.build(city_map, heights, porticoes))
+    monuments = landmarks.build(city_map, heights, porticoes)
+    taken = [(record["x"] + ORIGIN[0], ORIGIN[1] - record["z"]) for record in monuments if record["length"] < 40]
+    monuments += landmarks.statues(city_map, heights, streets, footprints, taken)
+    say(f"{sum(record['id'] == 'statue' for record in monuments)} statues")
+    tiles.write(OUT / "landmarks.json", monuments)
     tiles.write(OUT / "bridges.json", tiles.bridges(ground.bridges(streets, heights.terrain, river, spans)))
     tiles.write(OUT / "transit.json", transit.build())
     tiles.write(OUT / "drive.bin", tiles.network(network.build(streets, network.DRIVABLE)))

@@ -21,7 +21,7 @@ export const isWorld = ({ url, sameOrigin }: RequestInfo): boolean =>
 export const isPhoto = ({ url }: Pick<RequestInfo, "url">): boolean =>
   url.hostname === "upload.wikimedia.org" || url.hostname === "thumb.wikimedia.org";
 
-/** Other sites' data (the weather, the national orthophoto): fresh or nothing. */
+/** Other sites' data (the weather): fresh or nothing. */
 export const isForeignData = ({ url, sameOrigin }: RequestInfo): boolean => !sameOrigin && !isPhoto({ url });
 
 export const isDocument = ({ request }: Pick<RequestInfo, "request">): boolean =>

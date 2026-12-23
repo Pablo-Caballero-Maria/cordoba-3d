@@ -22,7 +22,7 @@ const SITE_SECURITY: SecurityOptions = {
     "img-src": PICTURES,
     // The workers download the national orthophoto. The service worker downloads the pictures too, and what it
     // asks for counts as a connection, not as an image.
-    "connect-src": ["https://www.ign.es", "https://api.open-meteo.com", ...PICTURES, "blob:"],
+    "connect-src": ["https://api.open-meteo.com", ...PICTURES, "blob:"],
     "worker-src": ["blob:"],
   },
 };

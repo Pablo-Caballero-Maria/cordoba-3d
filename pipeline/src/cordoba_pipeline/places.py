@@ -20,7 +20,7 @@ import shapely
 from .buildings import Volume
 from .catastro import Cadastre
 from .config import RAW, REGIONS, to_local
-from .osm import LAT_LON
+from .osm import LAT_LON, Osm
 
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 WIKIPEDIA = "https://es.wikipedia.org/w/api.php"
@@ -334,9 +334,36 @@ def reaches(places: list[Place], volumes: list[Volume]) -> list[int]:
     return found
 
 
-def build(cadastre: Cadastre, volumes: list[Volume], client: httpx.Client) -> list[dict]:
+# What makes of a named thing in OSM a place to visit, and not the street or the bus stop called like it.
+_SIGHTS = ("historic", "tourism", "man_made", "leisure", "amenity", "building")
+
+
+def put_right(places: list[Place], osm: Osm) -> int:
+    """Moves the places that are away from where OSM draws them, which is measured. Returns how many."""
+    things = [f for f in (*osm.nodes, *osm.areas) if "name" in f.tags and any(key in f.tags for key in _SIGHTS)]
+    if not things:
+        return 0
+    tree = shapely.STRtree([f.shape for f in things])
+    moved = 0
+    for place in places:
+        here = shapely.Point(place.x, place.y)
+        near = [things[i] for i in tree.query(here, predicate="dwithin", distance=90)]
+        same = [f for f in near if place.wikidata and f.tags.get("wikidata") == place.wikidata]
+        same = same or [f for f in near if slug(f.tags["name"]) == slug(place.name)]
+        # A few metres away it is as good, and it may be the door.
+        if not same or (gap := min(f.shape.distance(here) for f in same)) < 6:
+            continue
+        found = next(f for f in same if f.shape.distance(here) == gap)
+        there = found.shape.representative_point()
+        place.x, place.y = there.x, there.y
+        moved += 1
+    return moved
+
+
+def build(cadastre: Cadastre, volumes: list[Volume], osm: Osm, client: httpx.Client) -> list[dict]:
     places = _dedupe(merge([*council(), *taverns(cadastre)], wikidata()))
     places = [p for p in places if any(region.contains(p.x, p.y) for region in REGIONS)]
+    put_right(places, osm)
     enrich(places, client)
     used: set[str] = set()
     packed = []

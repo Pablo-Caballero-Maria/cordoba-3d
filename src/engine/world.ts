@@ -3,6 +3,7 @@
  * and paints the ground, sharper the closer it is.
  */
 import {
+  Box3,
   BufferAttribute,
   BufferGeometry,
   ClampToEdgeWrapping,
@@ -21,13 +22,16 @@ import {
   type Scene,
 } from "three";
 
+import { worldFile } from "@/lib/world/address";
 import type { WorldInfo } from "@/lib/world/info";
 import type { MeshArrays } from "@/lib/world/mesh";
+import { PATCH } from "@/lib/world/patches";
 import type { GroundMode } from "@/lib/world/paint";
 import { TERRAIN_SIDE, TERRAIN_STEP, TILE_SIZE, UNIT, tileKey } from "@/lib/world/constants";
 import { load } from "@/lib/world/format";
 import type { LoadedTile } from "@/worker/api";
 import type { WorldClient } from "@/worker/client";
+import type { Hideable } from "./occlusion";
 import { createFacadeMaterial, looksTexture, type TilePicture } from "./materials/facade";
 import {
   createGroundMaterial,
@@ -38,6 +42,7 @@ import {
 import { createLibrary, loadLibrary } from "./materials/library";
 import type { SharedUniforms } from "./materials/shared";
 import { createWaterMaterial } from "./materials/water";
+import { createMirrorUniforms } from "./mirror";
 
 /** How far and how finely the city is drawn. */
 export interface Quality {
@@ -49,9 +54,16 @@ export interface Quality {
   tilePixels: number;
   /** Pixels of each map of shadows; 0 to do without them. */
   shadows: number;
+  /** Metres of grass around the player, and how thick it is (0 to 1). */
+  grass: number;
+  blades: number;
+  /** Whether the river reflects the city, and not only the sky. */
+  mirror: boolean;
   /** How many points tell how closed each corner is: 0 to do without the last stage of the image. */
   shade: number;
+  /** Share of the trees that are drawn far away, and how far the full shape of the near ones reaches. */
   trees: number;
+  leaves: number;
   /** Share of the usual distance at which street furniture and parked cars are drawn. */
   props: number;
   cars: number;
@@ -68,11 +80,35 @@ export interface TileView {
   row: number;
   data: LoadedTile;
   group: Group;
+  terrain: Mesh;
+  /** Its buildings: all in one from afar, and by patches of ground near the player. */
+  solid: { whole: Mesh; patches: Group } | null;
+  hideables: Hideable[];
   picture: TilePicture;
   looks: Texture;
   materials: MeshStandardMaterial[];
-  painted: "" | GroundMode | "painting";
+  /** The picture it has: what it shows and how many pixels it is wide. */
+  painted: { mode: GroundMode; pixels: number } | null;
+  painting: boolean;
 }
+
+/** Metres from the player up to which a tile's picture has all its pixels, half of them and a quarter. */
+const SHARPNESS = [550, 1500, 3200] as const;
+
+/** How many pixels the picture of a tile needs, given those it has now. 0: none. */
+export function pixelsFor(distance: number, most: number, now = 0): number {
+  const wanted = (metres: number): number => {
+    const step = SHARPNESS.findIndex((reach) => metres < reach);
+    return step < 0 ? 0 : most >> step;
+  };
+  // A tile near the edge of a step keeps what it has, or it would be painted again at every turn.
+  return now > wanted(distance) && now <= wanted(distance * 0.85) ? now : wanted(distance);
+}
+
+/** Metres from the player where the terrain of a tile starts to be drawn with a height out of two, and of four. */
+const COARSE = [700, 2000] as const;
+/** Metres from which a tile is drawn in one piece instead of by patches. */
+const WHOLE = 600;
 
 const WINDOW = 190;
 
@@ -104,7 +140,68 @@ export function solidGeometry(mesh: MeshArrays): BufferGeometry {
   geometry.setAttribute("grid", new BufferAttribute(mesh.grid, 4));
   geometry.setAttribute("owner", new BufferAttribute(mesh.owner, 1));
   geometry.setIndex(new BufferAttribute(mesh.index, 1));
+  geometry.boundingSphere = ballOf(mesh.boxes);
   return geometry;
+}
+
+/** The box around some boxes. */
+function boxAround(boxes: Int16Array): Box3 {
+  const box = new Box3();
+  const corner = new Vector3();
+  for (let i = 0; i < boxes.length; i += 3) box.expandByPoint(corner.fromArray(boxes, i));
+  return box;
+}
+
+const ballOf = (boxes: Int16Array): Sphere => boxAround(boxes).getBoundingSphere(new Sphere());
+
+/** The same buildings in pieces that share their buffers, so that those out of sight aren't drawn. */
+export function patchGeometries(whole: BufferGeometry, mesh: MeshArrays): BufferGeometry[] {
+  return Array.from({ length: mesh.spans.length / PATCH.span }, (_, i) => {
+    const geometry = new BufferGeometry();
+    for (const [name, attribute] of Object.entries(whole.attributes)) geometry.setAttribute(name, attribute);
+    geometry.setIndex(whole.index);
+    geometry.setDrawRange(mesh.spans[i * PATCH.span], mesh.spans[i * PATCH.span + 1]);
+    geometry.boundingSphere = ballOf(mesh.boxes.subarray(i * PATCH.box, (i + 1) * PATCH.box));
+    return geometry;
+  });
+}
+
+interface Box {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+}
+
+/** Whether a square of the landscape (x, z, width, depth) holds the middle of a zone. */
+const contains = (square: Vector4, { x, z, width, depth }: Box): boolean => {
+  const [across, down] = [x + width / 2 - square.x, z + depth / 2 - square.y];
+  return across >= 0 && across < square.z && down >= 0 && down < square.w;
+};
+
+/**
+ * The rectangles the tiles really cover, one for each zone: x, z, width and depth. The zones were cut in
+ * another measure, so their edges fall in the middle of a tile.
+ */
+export function blocksOf(tiles: readonly (readonly [number, number])[], zones: readonly Box[]): Vector4[] {
+  const groups = zones.map(() => ({ cols: [] as number[], rows: [] as number[] }));
+  for (const [col, row] of tiles) {
+    const [x, z] = [(col + 0.5) * TILE_SIZE, (row + 0.5) * TILE_SIZE];
+    const away = zones.map((zone) =>
+      Math.hypot(
+        Math.max(zone.x - x, x - zone.x - zone.width, 0),
+        Math.max(zone.z - z, z - zone.z - zone.depth, 0),
+      ),
+    );
+    const { cols, rows } = groups[away.indexOf(Math.min(...away))];
+    cols.push(col);
+    rows.push(row);
+  }
+  return groups.map(({ cols, rows }) => {
+    const [x, z] = [Math.min(...cols), Math.min(...rows)];
+    const [width, depth] = [Math.max(...cols) + 1 - x, Math.max(...rows) + 1 - z];
+    return new Vector4(x, z, width, depth).multiplyScalar(TILE_SIZE);
+  });
 }
 
 export class World {
@@ -118,7 +215,9 @@ export class World {
   private readonly known: Set<string>;
   private readonly grid = createTerrainGrid();
   readonly library = createLibrary();
-  private readonly ground: GroundUniforms;
+  readonly ground: GroundUniforms;
+  /** What the river reflects; whoever draws it fills it in. */
+  readonly mirror = createMirrorUniforms();
   private readonly water: MeshStandardMaterial;
   private readonly landscapeMaterials: MeshStandardMaterial[] = [];
   private readonly plain = new Map<string, Mesh>();
@@ -140,7 +239,7 @@ export class World {
     this.known = new Set(info.tiles.map(([col, row]) => tileKey(col, row)));
     const { city } = info;
     this.ground = createGroundUniforms(new Vector4(city.x, city.z, city.width, city.depth));
-    this.water = createWaterMaterial(shared);
+    this.water = createWaterMaterial(shared, this.mirror);
     scene.add(this.group);
   }
 
@@ -151,6 +250,11 @@ export class World {
   setQuality(quality: Quality): void {
     this.quality = quality;
     this.window.x = Infinity;
+  }
+
+  /** The river can be hidden while its reflection is drawn. */
+  showWater(visible: boolean): void {
+    this.water.visible = visible;
   }
 
   setMode(mode: GroundMode): void {
@@ -170,8 +274,8 @@ export class World {
       return texture;
     };
     const [overview, file] = await Promise.all([
-      picture("/world/overview.webp"),
-      load<{ side: number }>("/world/landscape.bin"),
+      picture(worldFile("overview.webp")),
+      load<{ side: number }>(worldFile("landscape.bin")),
     ]);
     if (this.disposed) return overview.dispose();
     this.ground.uOverview.value = overview;
@@ -179,7 +283,7 @@ export class World {
     const { side } = file.meta;
     const heights = Float32Array.from(file.arrays.heights, (v) => v / 100 + lowHeight - baseHeight);
     this.landscape = { heights, side, step: landscape.step, x: landscape.x, z: landscape.z };
-    const holes = [city, medinaAzahara].map((box) => new Vector4(box.x, box.z, box.width, box.depth));
+    const holes = blocksOf(this.info.tiles, [city, medinaAzahara]);
     const { photos, size } = landscape;
     const squares = (side - 1) / photos;
     const jobs: Promise<void>[] = [];
@@ -198,8 +302,12 @@ export class World {
         mesh.visible = false;
         this.group.add(mesh);
         jobs.push(
-          picture(`/world/landscape/${col}_${row}.webp`).then((texture) => {
+          picture(worldFile(`landscape/${col}_${row}.webp`)).then((texture) => {
             photo.value = texture;
+            if (contains(box, medinaAzahara)) {
+              this.ground.uAround.value = texture;
+              this.ground.uAroundBox.value.set(box.x, box.y, span, 1);
+            }
             mesh.visible = true;
           }),
         );
@@ -273,7 +381,7 @@ export class World {
   }
 
   /** Loads what is missing around a point and drops what is too far. Call a few times per second. */
-  update(focus: Vector3, height: number, fine: boolean): void {
+  update(focus: Vector3, height: number): void {
     const reach = height > 60 ? this.quality.far : this.quality.near;
     const wanted: { col: number; row: number; distance: number }[] = [];
     for (const [col, row] of this.info.tiles) {
@@ -288,21 +396,29 @@ export class World {
         const resting = (this.failed.get(key) ?? 0) > performance.now();
         if (!resting && !this.pending.has(key) && this.pending.size < this.client.capacity)
           void this.loadTile(col, row);
-      } else if (
-        distance < 900 &&
-        view.painted !== this.mode &&
-        view.painted !== "painting" &&
-        this.painting < 2
-      ) {
-        void this.paintTile(view);
+      } else if (!view.painting && this.painting < 2) {
+        const pixels = pixelsFor(distance, this.quality.tilePixels, view.painted?.pixels);
+        if (pixels && (view.painted?.mode !== this.mode || view.painted.pixels !== pixels))
+          void this.paintTile(view, pixels);
       }
     }
     for (const view of this.tiles.values()) {
       const distance = distanceToTile(focus, view.col, view.row);
       if (distance > Math.max(reach, this.quality.near) + 500) this.drop(view);
-      else if (distance > 1500 && view.painted && view.painted !== "painting") this.unpaint(view);
+      else if (view.painted && !view.painting && !pixelsFor(distance * 0.85, 1024)) this.unpaint(view);
+      this.detail(view, Math.hypot(distance, height));
     }
-    this.updateWindow(focus, height, fine);
+    this.updateWindow(focus, height);
+  }
+
+  /** What a tile is drawn with, depending on how far it is. */
+  private detail(view: TileView, distance: number): void {
+    const { terrain, solid } = view;
+    const level = COARSE.filter((from) => distance > from).length;
+    if (terrain.geometry.index !== this.grid.index[level]) terrain.geometry.setIndex(this.grid.index[level]);
+    if (!solid) return;
+    solid.whole.visible = distance > WHOLE;
+    solid.patches.visible = !solid.whole.visible;
   }
 
   /** How much of what surrounds a point is on the scene, 0 to 1. */
@@ -356,14 +472,19 @@ export class World {
     const terrain = new Mesh(terrainGeometry(this.grid, data), groundMaterial);
     terrain.receiveShadow = true;
     group.add(terrain);
+    let solid: TileView["solid"] = null;
     if (data.solid) {
-      const geometry = solidGeometry(data.solid);
-      geometry.computeBoundingSphere();
-      const solid = new Mesh(geometry, facade);
-      solid.scale.setScalar(UNIT);
-      solid.castShadow = true;
-      solid.receiveShadow = true;
-      group.add(solid);
+      const build = (geometry: BufferGeometry): Mesh => {
+        const mesh = new Mesh(geometry, facade);
+        mesh.scale.setScalar(UNIT);
+        mesh.castShadow = mesh.receiveShadow = true;
+        return mesh;
+      };
+      const whole = build(solidGeometry(data.solid));
+      const patches = new Group().add(...patchGeometries(whole.geometry, data.solid).map(build));
+      patches.visible = false;
+      group.add(whole, patches);
+      solid = { whole, patches };
     }
     if (data.water) {
       const geometry = new BufferGeometry();
@@ -389,14 +510,50 @@ export class World {
       row,
       data,
       group,
+      terrain,
+      solid,
+      hideables: this.hideablesOf(col, row, data, terrain, solid),
       picture,
       looks,
       materials: [groundMaterial, facade],
-      painted: "",
+      painted: null,
+      painting: false,
     };
     this.tiles.set(tileKey(col, row), view);
     this.showPlain(col, row, false);
     this.onChange?.();
+  }
+
+  private hideablesOf(
+    col: number,
+    row: number,
+    data: LoadedTile,
+    terrain: Mesh,
+    solid: TileView["solid"],
+  ): Hideable[] {
+    const [ox, oz] = [col * TILE_SIZE, row * TILE_SIZE];
+    const top = data.heights.reduce((a, b) => Math.max(a, b), -Infinity);
+    const all: Hideable[] = [
+      { object: terrain, x0: ox, z0: oz, x1: ox + TILE_SIZE, z1: oz + TILE_SIZE, top },
+    ];
+    if (!data.solid || !solid) return all;
+    const add = (object: Mesh, boxes: Int16Array): void => {
+      const { min, max } = boxAround(boxes);
+      all.push({
+        object,
+        x0: min.x * UNIT + ox,
+        z0: min.z * UNIT + oz,
+        x1: max.x * UNIT + ox,
+        z1: max.z * UNIT + oz,
+        top: max.y * UNIT,
+      });
+    };
+    const { boxes } = data.solid;
+    add(solid.whole, boxes);
+    solid.patches.children.forEach((patch, i) =>
+      add(patch as Mesh, boxes.subarray(i * PATCH.box, (i + 1) * PATCH.box)),
+    );
+    return all;
   }
 
   private showPlain(col: number, row: number, visible: boolean): void {
@@ -404,25 +561,22 @@ export class World {
     if (mesh) mesh.visible = visible;
   }
 
-  private async paintTile(view: TileView): Promise<void> {
+  private async paintTile(view: TileView, pixels: number): Promise<void> {
     const mode = this.mode;
-    view.painted = "painting";
+    view.painting = true;
     this.painting += 1;
     try {
       const box = view.picture.uTileBox.value;
-      const picture = await this.client.paint(
-        { x: box.x, z: box.y, size: TILE_SIZE },
-        this.quality.tilePixels,
-        mode,
-      );
+      const picture = await this.client.paint({ x: box.x, z: box.y, size: TILE_SIZE }, pixels, mode, true);
       if (!this.tiles.has(tileKey(view.col, view.row))) return picture.close();
       view.picture.uTileMap.value?.dispose();
       view.picture.uTileMap.value = groundTexture(picture, this.anisotropy);
       box.w = 1;
-      view.painted = mode;
-    } catch {
-      view.painted = "";
+      view.painted = { mode, pixels };
+    } catch (error) {
+      console.warn("Tile not painted", error);
     } finally {
+      view.painting = false;
       this.painting -= 1;
     }
   }
@@ -431,11 +585,11 @@ export class World {
     view.picture.uTileMap.value?.dispose();
     view.picture.uTileMap.value = null;
     view.picture.uTileBox.value.w = 0;
-    view.painted = "";
+    view.painted = null;
   }
 
   /** The sharp ground around the player, painted again when they get near its edge. */
-  private updateWindow(focus: Vector3, height: number, fine: boolean): void {
+  private updateWindow(focus: Vector3, height: number): void {
     const { window } = this;
     if (window.busy || height > 220) return;
     const size = height > 60 ? WINDOW * 2 : WINDOW;
@@ -448,7 +602,7 @@ export class World {
     const patch = { x: x - size / 2, z: z - size / 2, size };
     const { windowPixels } = this.quality;
     Promise.all([
-      this.client.paint(patch, windowPixels, mode, fine),
+      this.client.paint(patch, windowPixels, mode),
       this.rich ? this.client.paintStuff(patch, windowPixels / 2) : null,
     ])
       .then(([picture, stuff]) => {
@@ -510,7 +664,8 @@ export function distanceToTile(point: { x: number; z: number }, col: number, row
 
 interface TerrainGrid {
   position: BufferAttribute;
-  index: BufferAttribute;
+  /** Its triangles, with all the heights, one out of two and one out of four. */
+  index: BufferAttribute[];
   /** The vertex of the grid each vertex takes its height from. */
   source: Uint16Array;
 }
@@ -536,22 +691,25 @@ function createTerrainGrid(): TerrainGrid {
     );
     source[side * side + i] = at;
   });
-  const index: number[] = [];
-  for (let row = 0; row < side - 1; row++) {
-    for (let col = 0; col < side - 1; col++) {
-      const nw = row * side + col;
-      const [ne, sw, se] = [nw + 1, nw + side, nw + side + 1];
-      index.push(nw, sw, ne, ne, sw, se);
+  const triangles = (step: number): BufferAttribute => {
+    const index: number[] = [];
+    for (let row = 0; row < side - 1; row += step) {
+      for (let col = 0; col < side - 1; col += step) {
+        const nw = row * side + col;
+        const [ne, sw, se] = [nw + step, nw + side * step, nw + side * step + step];
+        index.push(nw, sw, ne, ne, sw, se);
+      }
     }
-  }
-  rim.forEach((at, i) => {
-    const next = (i + 1) % rim.length;
-    const [low, lowNext] = [side * side + i, side * side + next];
-    index.push(at, rim[next], low, rim[next], lowNext, low);
-  });
+    for (let i = 0; i < rim.length; i += step) {
+      const next = (i + step) % rim.length;
+      const [low, lowNext] = [side * side + i, side * side + next];
+      index.push(rim[i], rim[next], low, rim[next], lowNext, low);
+    }
+    return new BufferAttribute(Uint16Array.from(index), 1);
+  };
   return {
     position: new BufferAttribute(position, 3),
-    index: new BufferAttribute(Uint16Array.from(index), 1),
+    index: [1, ...COARSE.map((_, i) => 2 ** (i + 1))].map(triangles),
     source,
   };
 }
@@ -564,7 +722,7 @@ function terrainGeometry(grid: TerrainGrid, data: LoadedTile): BufferGeometry {
   geometry.setAttribute("position", grid.position);
   geometry.setAttribute("height", new BufferAttribute(height, 1));
   geometry.setAttribute("normal", new BufferAttribute(normal, 4, true));
-  geometry.setIndex(grid.index);
+  geometry.setIndex(grid.index[0]);
   const low = height.reduce((a, b) => Math.min(a, b), Infinity);
   const high = height.reduce((a, b) => Math.max(a, b), -Infinity);
   const half = TILE_SIZE / 2;

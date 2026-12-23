@@ -26,6 +26,18 @@ test("the city loads and the player walks through it", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the game goes on after the graphics card fails", async ({ page }) => {
+  await enter(page);
+  await page.evaluate(() => {
+    const context = document.querySelector("canvas")?.getContext("webgl2");
+    context?.getExtension("WEBGL_lose_context")?.loseContext();
+  });
+  await expect(page.getByText("La tarjeta gráfica se ha quedado sin memoria")).toBeVisible();
+  const isLost = (): Promise<boolean | undefined> =>
+    page.evaluate(() => document.querySelector("canvas")?.getContext("webgl2")?.isContextLost());
+  await expect.poll(isLost).toBe(false);
+});
+
 test("a link opens the view it says", async ({ page }) => {
   await enter(page, "#v=8,-715,0,180,0,a,12");
   await expect(page.getByText(/12:0\d/).first()).toBeVisible();

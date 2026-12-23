@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import shapely
 
-from cordoba_pipeline import buildings
+from cordoba_pipeline import buildings, planes
 from cordoba_pipeline.buildings import Cover, Style, Volume
 from cordoba_pipeline.catastro import Building
 
@@ -51,6 +51,14 @@ def test_an_earthy_roof_of_the_old_town_is_of_tiles():
     assert buildings.choose_cover(white, Style.WHITEWASHED, 2, 150, True) == (Cover.TERRACE, False)
 
 
+def test_a_measured_slope_is_tiled_unless_it_is_white_or_large_and_grey():
+    clay, white, grey = (np.array(colour) for colour in ([190, 130, 95], [252, 252, 252], [150, 150, 152]))
+    assert buildings.measured_cover(clay, Style.WHITEWASHED, 60, True) == Cover.TILES
+    assert buildings.measured_cover(white, Style.WHITEWASHED, 60, True) == Cover.TERRACE
+    assert buildings.measured_cover(grey, Style.WHITEWASHED, 60, True) == Cover.TILES
+    assert buildings.measured_cover(grey, Style.INDUSTRIAL, 400, True) == Cover.METAL
+
+
 @pytest.mark.parametrize(
     ("colour", "expected"),
     [("#a08060", (160, 128, 96)), ("#5050ff", None), ("red", None), (None, None)],
@@ -67,3 +75,50 @@ def test_a_volume_inside_a_taller_one_is_dropped():
 def test_a_tower_over_a_lower_roof_stays():
     big, tower = volume(shapely.box(0, 0, 20, 20), top=9), volume(shapely.box(5, 5, 10, 10), top=15)
     assert len(buildings.drop_buried([big, tower])) == 2
+
+
+def _plane(area: float, slope: float, height: float) -> planes.Plane:
+    side = area / 10
+    x, y = np.array([0, side, 0, side]), np.array([0, 0, 10, 10])
+    samples = planes.Samples(x, y, height + slope * x, np.zeros(4, dtype=bool))
+    return planes.Plane(shapely.box(0, 0, side, 10), samples, slope, 0.0, height)
+
+
+def test_a_block_with_a_flat_roof_has_no_tiled_corners():
+    terrace, aerial = _plane(200, 0.0, 20), _plane(30, 0.4, 21)
+    buildings._level_blocks([terrace, aerial], lambda _: True)
+    assert aerial.is_flat
+
+
+def test_the_slopes_of_a_house_and_of_a_tiled_block_stay():
+    house, tiled = _plane(30, 0.4, 6), [_plane(120, 0.4, 20), _plane(120, 0.4, 20)]
+    buildings._level_blocks([_plane(200, 0.0, 6), house], lambda _: True)
+    buildings._level_blocks(tiled, lambda _: True)
+    assert not house.is_flat
+    assert not any(plane.is_flat for plane in tiled)
+
+
+def test_stepped_terraces_are_not_a_slope():
+    strip, sheds = _plane(40, 0.6, 20), _plane(300, 0.2, 20)
+    buildings._level_blocks([strip, sheds], lambda _: False)
+    assert strip.is_flat
+    assert not sheds.is_flat
+
+
+def test_a_party_wall_is_drawn_only_if_one_end_of_it_sticks_out():
+    # Two equal houses, and one behind them that is half a metre wider.
+    houses = [volume(shapely.box(0, 0, 10, 8)), volume(shapely.box(10, 0, 20, 8)), volume(shapely.box(-0.5, 8, 20, 16))]
+    every = [0, 1, 2]
+    buildings.hide_party_walls(houses, every)
+
+    def walls(index: int) -> dict[tuple[float, float], float]:
+        points = np.asarray(houses[index].polygon.exterior.coords)
+        middles = (points[:-1] + points[1:]) / 2
+        return {(x, y): top for (x, y), top in zip(middles.tolist(), houses[index].hidden[0], strict=True)}
+
+    assert walls(0)[10, 4] == 10
+    assert walls(2)[9.75, 8] == 10
+    buildings.show_corners(houses, every)
+    assert walls(0)[10, 4] == 10
+    assert walls(0)[5, 8] == 10
+    assert walls(2)[9.75, 8] == 0

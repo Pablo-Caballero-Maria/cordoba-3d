@@ -1,6 +1,6 @@
 {
   "name": "cordoba-3d",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Córdoba (España) en 3D: un mapa interactivo que se recorre como un videojuego, hecho con datos abiertos",
   "type": "module",

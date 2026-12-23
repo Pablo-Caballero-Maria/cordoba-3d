@@ -120,6 +120,8 @@ export const Prop = {
   Car: 10,
   Crossing: 11,
   DrinkingWater: 12,
+  Table: 13,
+  Parasol: 14,
 } as const;
 
 /** What the cadastre says a building is used for, in Spanish. */

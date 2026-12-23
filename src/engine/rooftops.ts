@@ -13,6 +13,7 @@ import { KEEPS, Keep, ROOFTOP } from "@/lib/world/rooftops";
 import { Flock } from "./flock";
 import { antenna } from "./fronts/pieces";
 import { Kit, Stuff, type Finish } from "./kit";
+import type { Hideable } from "./occlusion";
 import { distanceToTile, type World } from "./world";
 
 const GREY: Finish = { colour: "#8d8f8e", stuff: Stuff.Metal };
@@ -84,11 +85,17 @@ export class Rooftops {
       [Keep.Chimney]: [chimney, 900],
       [Keep.Dish]: [dish, 500],
     };
+    // The rooms above are for 340 metres.
+    const room = Math.max((reach / 340) ** 2, 1);
     this.flocks = Array.from({ length: reach > 0 ? KEEPS : 0 }, (_, kind) => {
       const [piece, most] = make[kind];
-      return new Flock(piece(), kit, most, { cast: kind !== Keep.Aerial });
+      return new Flock(piece(), kit, Math.ceil(most * room), { cast: kind !== Keep.Aerial, side: 120 });
     });
-    for (const { mesh } of this.flocks) this.group.add(mesh);
+    for (const { group } of this.flocks) this.group.add(group);
+  }
+
+  get hideables(): Hideable[] {
+    return this.flocks.flatMap((flock) => flock.hideables);
   }
 
   refresh(): void {

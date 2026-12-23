@@ -4,6 +4,7 @@ import { Footprints, LocateFixed, Minus, Plane, Plus, X } from "lucide-react";
 import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 
+import { worldFile } from "@/lib/world/address";
 import { setGoal, travelTo } from "@/components/game/actions";
 import { CATEGORY_ICONS } from "@/components/ui/categories";
 import { button, card, cx, iconButton } from "@/components/ui/styles";
@@ -31,7 +32,7 @@ export function MapPanel() {
   const [target, setTarget] = useState<Target | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<Category>>(new Set());
   const ground = useSettings((state) => state.ground);
-  const picture = usePicture(ground === "photo" ? "/world/overview.webp" : "/world/plan.webp");
+  const picture = usePicture(worldFile(ground === "photo" ? "overview.webp" : "plan.webp"));
   const close = useGame((state) => state.close);
   const open = useGame((state) => state.open);
 

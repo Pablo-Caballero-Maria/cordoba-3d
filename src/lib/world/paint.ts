@@ -19,26 +19,27 @@ export type GroundMode = "map" | "photo";
 
 export type Canvas2D = OffscreenCanvasRenderingContext2D;
 
+/** The photo has no haze or shadows: the colours only gather its grain and hide the cars and people in it. */
 const AREA_COLOURS: Record<number, [colour: string, alpha: number]> = {
-  [Surface.Grass]: ["#7d9449", 0.7],
-  [Surface.Park]: ["#728c46", 0.62],
-  [Surface.Wood]: ["#5c7040", 0.45],
-  [Surface.Dirt]: ["#c2a67c", 0.9],
-  [Surface.Plaza]: ["#cbbfab", 0.96],
-  [Surface.Parking]: ["#807d79", 0.95],
-  [Surface.Pitch]: ["#5f9a45", 0.95],
-  [Surface.Court]: ["#a9603f", 0.95],
-  [Surface.Playground]: ["#c98f5c", 0.95],
+  [Surface.Grass]: ["#7d9449", 0.3],
+  [Surface.Park]: ["#728c46", 0.22],
+  [Surface.Wood]: ["#5c7040", 0.18],
+  [Surface.Dirt]: ["#c2a67c", 0.4],
+  [Surface.Plaza]: ["#cbbfab", 0.55],
+  [Surface.Parking]: ["#807d79", 0.75],
+  [Surface.Pitch]: ["#5f9a45", 0.45],
+  [Surface.Court]: ["#a9603f", 0.45],
+  [Surface.Playground]: ["#c98f5c", 0.5],
   [Surface.Pool]: ["#52bfe0", 1],
   [Surface.Water]: ["#4a93a3", 1],
-  [Surface.Farm]: ["#b5a067", 0.25],
-  [Surface.Flowers]: ["#96824f", 0.85],
-  [Surface.Concrete]: ["#bdb4a6", 0.6],
-  [Surface.Waste]: ["#b9a27c", 0.35],
-  [Surface.Cemetery]: ["#bcb49c", 0.5],
-  [Surface.Ballast]: ["#94897c", 0.8],
-  [Surface.Setts]: ["#a39c90", 0.96],
-  [Surface.Pebbles]: ["#b1a58f", 0.96],
+  [Surface.Farm]: ["#b5a067", 0.08],
+  [Surface.Flowers]: ["#96824f", 0.35],
+  [Surface.Concrete]: ["#bdb4a6", 0.3],
+  [Surface.Waste]: ["#b9a27c", 0.1],
+  [Surface.Cemetery]: ["#bcb49c", 0.18],
+  [Surface.Ballast]: ["#94897c", 0.45],
+  [Surface.Setts]: ["#a39c90", 0.55],
+  [Surface.Pebbles]: ["#b1a58f", 0.55],
 };
 
 const PAVEMENT = "#bdb3a4";
@@ -160,8 +161,8 @@ function paintAprons(pen: Canvas2D, tile: Tile, step: "streets" | "pavements"): 
   if (step === "streets") {
     pen.strokeStyle = "#a59d92";
     for (const [width, alpha] of [
-      [44, 0.45],
-      [30, 0.7],
+      [44, 0.18],
+      [30, 0.35],
     ]) {
       pen.globalAlpha = alpha;
       pen.lineWidth = width / UNIT;
@@ -290,7 +291,20 @@ function paintCrossings(pen: Canvas2D, tile: Tile): void {
   }
 }
 
-/** Paints a patch from the tiles it touches. `photos` are their aerial pictures, if they have loaded. */
+/** Puts the photo back where the buildings are, for their roofs to wear it. */
+function paintRoofs(pen: Canvas2D, tile: Tile, photo: CanvasImageSource): void {
+  pen.save();
+  const all = new Path2D();
+  for (const group of outlines(tile)) all.addPath(group);
+  pen.clip(all);
+  pen.drawImage(photo, 0, 0, TILE_SIZE / UNIT, TILE_SIZE / UNIT);
+  pen.restore();
+}
+
+/**
+ * Paints a patch from the tiles it touches. `photos` are their aerial pictures, if they have loaded. With `roofs`
+ * the buildings show their photo too; without it, the pavement goes on under them.
+ */
 export function paintGround(
   pen: Canvas2D,
   patch: Patch,
@@ -298,6 +312,7 @@ export function paintGround(
   tiles: readonly Tile[],
   photos: readonly (CanvasImageSource | null)[],
   mode: GroundMode,
+  roofs = false,
 ): void {
   const scale = pixels / patch.size;
   const detailed = scale > 1.5;
@@ -323,6 +338,12 @@ export function paintGround(
     (tile) => paintStreets(pen, tile, detailed),
     (tile) => (detailed ? paintCrossings(pen, tile) : undefined),
   ];
+  if (roofs) {
+    passes.push((tile) => {
+      const photo = photos[tiles.indexOf(tile)];
+      if (photo) paintRoofs(pen, tile, photo);
+    });
+  }
   for (const pass of passes) {
     for (const tile of tiles) {
       const [x, z] = corner(tile);

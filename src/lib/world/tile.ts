@@ -61,6 +61,10 @@ export interface TileArrays {
   treePlan: Int16Array;
   treeHeight: Uint8Array;
   treeSpecies: Uint8Array;
+  /** Width of the crown in fifths of a metre; 0 if nobody has measured it. */
+  treeWidth: Uint8Array;
+  /** Red, green and blue of its crown in the aerial photo; black if it does not show it. */
+  treeColour: Uint8Array;
   propPlan: Int16Array;
   /** Per prop: kind, angle in 256ths of a turn and variant. */
   propHead: Uint8Array;
@@ -106,6 +110,8 @@ const EMPTY: TileArrays = {
   treePlan: new Int16Array(0),
   treeHeight: new Uint8Array(0),
   treeSpecies: new Uint8Array(0),
+  treeWidth: new Uint8Array(0),
+  treeColour: new Uint8Array(0),
   propPlan: new Int16Array(0),
   propHead: new Uint8Array(0),
 };

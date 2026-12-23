@@ -58,21 +58,19 @@ export function GameScreen() {
   const playing = useGame((state) => state.playing);
   const photo = useGame((state) => state.photo);
   const panel = useGame((state) => state.panel);
-  const quality = useSettings((state) => state.quality);
 
   useEffect(() => {
     useSettings.getState().load();
     useProgress.getState().load();
     useThemeStore.getState().sync();
   }, []);
-  useEngine(canvas);
+  const life = useEngine(canvas);
   useCloudSave();
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-[#c9d6de] select-none">
-      {/* A new canvas for each quality: a WebGL context can't be used by two renderers. */}
       <canvas
-        key={quality}
+        key={life}
         ref={canvas}
         aria-label="La ciudad de Córdoba en 3D"
         className="size-full touch-none"

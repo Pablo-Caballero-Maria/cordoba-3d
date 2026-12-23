@@ -269,13 +269,22 @@ Skin wall(vec2 p, vec2 dx, vec2 dy, vec3 ray, vec3 sun, float away) {
   bool flat_ = vTint.w < 0.5 || vTint.w > 3.5;
   float body = flat_ && height > 4.1 ? height - ${PARAPET.toFixed(2)} : height;
   float storey = body / floors;
-  if (style == ${Style.Glass}) {
+  // The gables and the steps of a roof have no height of their own: they are bare.
+  if (style == ${Style.Glass} && height > 0.1) {
     vec2 g = vec2(1.5, storey * 0.5);
     float frame = max(lines(p.x, g.x, 0.08, w.x), lines(p.y, g.y, 0.1, w.y));
     vec2 cell = floor(p / g);
     float pane = hash2(cell + float(seed % 89u));
     Skin skin = Skin(srgb(vec3(38, 56, 66)) * (0.6 + 0.5 * pane), 0.08, 0.3, mirrored(ray, normalize(vec3((pane - 0.5) * 0.02, 0.0, 1.0))) * 1.6, vec3(0.0, 0.0, 1.0));
-    skin.glow += vec3(1.0, 0.9, 0.74) * step(0.55, pane) * uNight * 0.55;
+    // Offices at night: whole floors are lit or dark, few rooms are left on, and the lamps are on the ceiling.
+    // Panes smaller than a pixel show the light they give on average, or they would flicker.
+    float floorOn = hash2(vec2(floor(p.y / storey) * 3.7, float(seed % 97u)));
+    float room = hash2(vec2(floor(p.x / 4.5) + 31.0, floor(p.y / storey) + float(seed % 53u)));
+    float on = step(0.86 - 0.42 * step(0.72, floorOn), room) * mix(0.55, 1.0, pane);
+    float ceiling = mix(0.35, 1.0, smoothstep(0.1, 0.95, fract(p.y / storey)));
+    float fine = 1.0 - smoothstep(0.4, 1.2, max(w.x / 4.5, w.y / storey));
+    skin.glow += mix(vec3(1.0, 0.8, 0.55), vec3(0.95, 0.95, 0.9), step(0.7, room)) * uNight * 0.34
+      * mix(0.17, on * ceiling, fine);
     blend(skin, Skin(look.wall, 0.45, 0.4, vec3(0.0), vec3(0.0, 0.0, 1.0)), frame);
     return skin;
   }

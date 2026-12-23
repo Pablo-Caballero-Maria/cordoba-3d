@@ -2,6 +2,7 @@
 /** The round map of the corner: it turns with the camera and its frame, of voussoirs, is the compass. */
 import { useEffect, useRef } from "react";
 
+import { worldFile } from "@/lib/world/address";
 import { VoussoirRing } from "@/components/ui/Voussoirs";
 import { CATEGORY_INFO } from "@/lib/game/places";
 import { useGame } from "@/stores/game";
@@ -17,7 +18,7 @@ export function Minimap() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const ground = useSettings((state) => state.ground);
-  const picture = usePicture(ground === "photo" ? "/world/overview.webp" : "/world/plan.webp");
+  const picture = usePicture(worldFile(ground === "photo" ? "overview.webp" : "plan.webp"));
   const toggle = useGame((state) => state.toggle);
 
   useEffect(() => {

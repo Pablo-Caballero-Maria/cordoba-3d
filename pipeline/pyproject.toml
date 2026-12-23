@@ -1,12 +1,13 @@
 [project]
 name = "cordoba-pipeline"
-version = "1.1.0"
+version = "1.2.0"
 description = "Builds the 3D world tiles of Córdoba from open data (Catastro, IGN, OpenStreetMap, city council, AUCORSA, Wikidata)"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
 dependencies = [
   "httpx>=0.28",
+  "laspy[lazrs]>=2.6",
   "mapbox-earcut>=1.0",
   "numpy>=2.3",
   "osmium>=4.1",

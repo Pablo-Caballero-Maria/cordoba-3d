@@ -2,13 +2,15 @@
 import earcut from "earcut";
 
 import { TERRAIN_SIDE, TERRAIN_STEP, UNIT, toY } from "./constants";
-import { FrontBuilder, type FrontArrays } from "./fronts";
+import { bendsOf } from "./bends";
+import { FrontBuilder, type FrontArrays, type FrontWall } from "./fronts";
 import { insideRing } from "./geometry";
 import { MeshBuilder, hasParapet, metres, type Look, type MeshArrays, type Tint } from "./mesh";
 import { PARAPET } from "./openings";
 import { rooftops } from "./rooftops";
 import { Barrier, Style } from "./styles";
 import { HEAD, sampleTerrain, terrainHeights, type Tile } from "./tile";
+import { wallsOf } from "./walls";
 
 /** The footprints of a tile with an index of 10 m squares, to know what is at a point. */
 export interface Footprints {
@@ -36,6 +38,8 @@ export interface BuiltTile {
   solid: MeshArrays | null;
   water: WaterArrays | null;
   footprints: Footprints;
+  /** What can hide something behind it (WALL numbers each). */
+  walls: Float32Array;
   fronts: FrontArrays;
   /** How every building looks (LOOK bytes each). */
   looks: Uint8Array;
@@ -79,9 +83,8 @@ function addBuildings(tile: Tile, mesh: MeshBuilder, fronts: FrontBuilder): void
     for (let r = 0; r < rings; r++) {
       const length = tile.ringLength[ring++];
       if (r > 0) holes.push(corner - firstCorner);
-      for (let i = 0; i < length; i++) {
+      const wallAt = (i: number): FrontWall => {
         const covered = tile.wallHidden[corner + i];
-        if (covered === 255) continue;
         const a = (corner + i) * 2;
         const b = (corner + ((i + 1) % length)) * 2;
         const parapet = faces === 0 && !floating && hasParapet(style) && top - base > 3.2 ? PARAPET : 0;
@@ -93,9 +96,27 @@ function addBuildings(tile: Tile, mesh: MeshBuilder, fronts: FrontBuilder): void
         ] as const;
         const levels = [unitsY(base + covered * 0.25), unitsY(top + parapet), ground] as const;
         const face = tile.wallFace[corner + i] ?? 0;
-        const wall = { corner: corner + i, ends, levels, look, cover, owner, face };
-        for (const { grid, from, to } of fronts.add(wall))
-          mesh.wall(ends, levels, look, tint, grid, from, to);
+        return { corner: corner + i, ends, levels, look, cover, owner, face };
+      };
+      const draw = (edges: readonly number[]): void => {
+        const walls = edges.map(wallAt);
+        fronts.addBend(walls).forEach(({ before, whole, pieces }, k) => {
+          const { ends, levels } = walls[k];
+          for (const { grid, from, to } of pieces)
+            mesh.wall(ends, levels, look, tint, grid, from, to, before, whole);
+        });
+      };
+      const bends = bendsOf({
+        plan: tile.ringPlan,
+        first: corner,
+        count: length,
+        hidden: tile.wallHidden,
+        face: tile.wallFace,
+      });
+      const curved = new Set(bends.flat());
+      for (const bend of bends) draw(bend);
+      for (let i = 0; i < length; i++) {
+        if (tile.wallHidden[corner + i] !== 255 && !curved.has(i)) draw([i]);
       }
       corner += length;
     }
@@ -328,6 +349,7 @@ export function buildTile(tile: Tile): BuiltTile {
     solid: mesh.isEmpty ? null : mesh.build(),
     water,
     footprints: buildFootprints(tile),
+    walls: wallsOf(tile),
     fronts: fronts.build(),
     looks: tile.ownerLook.slice(),
     rooftops: rooftops(tile),
@@ -337,7 +359,7 @@ export function buildTile(tile: Tile): BuiltTile {
 /** The buffers that can move to the page instead of being copied. */
 export function transferables(built: BuiltTile): ArrayBuffer[] {
   const views: ArrayBufferView[] = [built.heights, built.normals, ...Object.values(built.footprints)];
-  views.push(built.looks, built.rooftops, ...Object.values(built.fronts));
+  views.push(built.looks, built.rooftops, built.walls, ...Object.values(built.fronts));
   if (built.solid) views.push(...Object.values(built.solid));
   if (built.water) views.push(...Object.values(built.water));
   if (built.waterLevels) views.push(built.waterLevels);

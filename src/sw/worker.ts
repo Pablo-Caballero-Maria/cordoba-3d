@@ -6,7 +6,7 @@
  * - at install: the build's scripts, styles and fonts, the pages and the world's small files;
  * - the tiles and pictures of the city: the copy at once, and a new one in the background;
  * - pages: the network first, the copy when there isn't any;
- * - accounts, weather and the live orthophoto: always the network.
+ * - accounts and weather: always the network.
  */
 import { defaultCache } from "@serwist/turbopack/worker";
 import {
@@ -21,7 +21,14 @@ import {
   type SerwistPlugin,
 } from "serwist";
 
-import { OFFLINE_FALLBACK, OFFLINE_PAGES, PAGES_CACHE, WORLD_CACHE, WORLD_ESSENTIALS } from "./pages";
+import {
+  OFFLINE_FALLBACK,
+  OFFLINE_PAGES,
+  PAGES_CACHE,
+  WORLD_CACHE,
+  WORLD_ESSENTIALS,
+  isOldWorld,
+} from "./pages";
 import {
   isApi,
   isDocument,
@@ -67,7 +74,7 @@ const serwist = new Serwist({
     },
     {
       matcher: isWorld,
-      // The whole city takes less than 60 MB.
+      // The whole city takes about 130 MB.
       handler: new StaleWhileRevalidate({
         cacheName: WORLD_CACHE,
         plugins: [
@@ -101,4 +108,10 @@ self.addEventListener("install", (event) =>
     Promise.all([download(PAGES_CACHE, OFFLINE_PAGES), download(WORLD_CACHE, WORLD_ESSENTIALS)]),
   ),
 );
+/** The cities of other versions would only take up room. */
+async function clean(): Promise<void> {
+  await Promise.all((await caches.keys()).filter(isOldWorld).map((name) => caches.delete(name)));
+}
+
+self.addEventListener("activate", (event) => event.waitUntil(clean()));
 serwist.addEventListeners();

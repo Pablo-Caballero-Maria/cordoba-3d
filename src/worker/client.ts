@@ -1,6 +1,8 @@
 /** The page's side of the workers: one paints the ground and answers questions, the others build tiles. */
 import { wrap, type Remote } from "comlink";
 
+import type { Figure } from "@/lib/sculpt/figures";
+import type { Skin } from "@/lib/sculpt/sculpt";
 import type { Box } from "@/lib/world/info";
 import type { GroundMode, Patch } from "@/lib/world/paint";
 import type { People } from "@/lib/world/people";
@@ -41,8 +43,8 @@ export class WorldClient {
     }
   }
 
-  paint(patch: Patch, pixels: number, mode: GroundMode, fine = false): Promise<ImageBitmap> {
-    return this.painter.api.paint(patch, pixels, mode, fine);
+  paint(patch: Patch, pixels: number, mode: GroundMode, roofs = false): Promise<ImageBitmap> {
+    return this.painter.api.paint(patch, pixels, mode, roofs);
   }
 
   paintStuff(patch: Patch, pixels: number): Promise<ImageBitmap> {
@@ -55,6 +57,10 @@ export class WorldClient {
 
   people(): Promise<People> {
     return this.builders[0].api.people();
+  }
+
+  sculpt(name: Figure): Promise<Skin> {
+    return this.builders[this.builders.length - 1].api.sculpt(name);
   }
 
   lights(city: Box, width: number): Promise<ImageBitmap> {

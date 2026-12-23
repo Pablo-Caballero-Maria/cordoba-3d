@@ -11,7 +11,11 @@ export const QUALITIES: Record<QualityLevel, Quality> = {
     windowPixels: 512,
     tilePixels: 384,
     shadows: 0,
+    grass: 0,
+    blades: 0,
+    mirror: false,
     trees: 0.15,
+    leaves: 0.45,
     props: 0.35,
     cars: 8,
     people: 10,
@@ -26,7 +30,11 @@ export const QUALITIES: Record<QualityLevel, Quality> = {
     windowPixels: 1024,
     tilePixels: 768,
     shadows: 1024,
+    grass: 0,
+    blades: 0,
+    mirror: false,
     trees: 0.45,
+    leaves: 0.65,
     props: 1,
     cars: 30,
     people: 40,
@@ -41,7 +49,11 @@ export const QUALITIES: Record<QualityLevel, Quality> = {
     windowPixels: 2048,
     tilePixels: 1024,
     shadows: 2048,
+    grass: 28,
+    blades: 0.5,
+    mirror: false,
     trees: 0.8,
+    leaves: 0.9,
     props: 1,
     cars: 70,
     people: 110,
@@ -54,16 +66,20 @@ export const QUALITIES: Record<QualityLevel, Quality> = {
     near: 2300,
     far: 5200,
     windowPixels: 3072,
-    tilePixels: 1536,
-    shadows: 3072,
+    tilePixels: 2048,
+    shadows: 4096,
+    grass: 80,
+    blades: 1,
+    mirror: true,
     trees: 1,
+    leaves: 3,
     props: 1,
     cars: 120,
     people: 220,
     pixelRatio: 2,
     materials: 1024,
-    shade: 14,
-    detail: 85,
+    shade: 20,
+    detail: 160,
   },
 };
 
@@ -73,3 +89,8 @@ export function guessQuality(renderer: string, cores: number, touch: boolean): Q
   if (/nvidia|geforce|rtx|radeon rx|apple m\d|apple gpu/i.test(renderer)) return "high";
   return cores >= 8 ? "medium" : "low";
 }
+
+const LEVELS: QualityLevel[] = ["minimal", "low", "medium", "high"];
+
+/** The level below, for when this one was too much. */
+export const lower = (level: QualityLevel): QualityLevel => LEVELS[Math.max(LEVELS.indexOf(level) - 1, 0)];

@@ -15,7 +15,7 @@ import httpx
 import numpy as np
 from PIL import Image
 
-from .config import DETAIL, LANDSCAPE, RAW, Box, all_tiles, tile_box
+from .config import DETAIL, LANDSCAPE, ORTHO, ORTHO_PIXELS, RAW, Box, all_tiles, tile_box
 
 CATASTRO = "https://www.catastro.hacienda.gob.es/INSPIRE/Buildings/14/14900-CORDOBA/A.ES.SDGC.BU.14900.zip"
 ADDRESSES = "https://www.catastro.hacienda.gob.es/INSPIRE/Addresses/14/14900-CORDOBA/A.ES.SDGC.AD.14900.zip"
@@ -222,7 +222,7 @@ async def rasters(downloader: Downloader) -> None:
 
 
 async def imagery(downloader: Downloader, part: int = 0, parts: int = 1) -> None:
-    jobs = [downloader.ortho(RAW / "ortho" / f"{col}_{row}.jpg", tile_box(col, row), 1024) for col, row in all_tiles()]
+    jobs = [downloader.ortho(ORTHO / f"{col}_{row}.jpg", tile_box(col, row), ORTHO_PIXELS) for col, row in all_tiles()]
     for col in range(8):
         for row in range(8):
             x0, y1 = LANDSCAPE.x0 + col * 5000, LANDSCAPE.y1 - row * 5000

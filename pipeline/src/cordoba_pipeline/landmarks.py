@@ -6,10 +6,11 @@ import math
 
 import numpy as np
 import shapely
+import shapely.ops
 
 from .config import ORIGIN, to_local
 from .grids import Heights
-from .ground import Span
+from .ground import Span, Street, Way
 from .osm import Feature, Osm, polygons
 
 # Way ids in OpenStreetMap whose footprint is replaced by a handmade model.
@@ -95,6 +96,77 @@ def spans(osm: Osm) -> list[Span]:
         feature = _by_id(osm.areas, OUTLINED[key])
         if feature:
             found.append(Span(kind, name, max(polygons(feature.shape), key=lambda p: p.area)))
+    return found
+
+
+# Who the statues are of (src/lib/sculpt/figures.ts), by a piece of their name in OpenStreetMap, and their matter.
+# Of those that aren't here the map says at least whether they are a bust or a whole figure.
+STATUES: dict[str, tuple[list[str], str]] = {
+    "Nerón y Séneca": (["seated", "roman"], "bronze"),
+    "Séneca": (["roman"], "bronze"),
+    "Maimónides": (["seated"], "bronze"),
+    "Averroes": (["seated"], "stone"),
+    "Ibn Hazm": (["scholar"], "bronze"),
+    "Ziryab": (["scholar"], "bronze"),
+    "Góngora": (["priest"], "bronze"),
+    "Osio": (["bishop"], "stone"),
+    "Fray Albino": (["bishop"], "bronze"),
+    "Juan Bosco": (["priest"], "bronze"),
+    "Virgen": (["priest"], "stone"),
+    "Romero de Torres": (["gentleman"], "bronze"),
+    "Cristóbal Colón": (["priest", "gentleman", "roman"], "stone"),
+    "San Rafael": (["triumph"], "stone"),
+    "Triúnfo": (["triumph"], "stone"),
+}
+# Statues only in name: two hands between columns, a shrine of the bridge that is inside its parapet.
+NOT_FIGURES = ("Enamorados", "San Acisclo")
+
+
+def figures_of(tags: dict[str, str]) -> tuple[list[str], str] | None:
+    """The figures of a monument and what they are made of, if it has any."""
+    name = tags.get("name", "")
+    kinds = {tags.get("artwork_type"), tags.get("memorial")}
+    known = next((statue for piece, statue in STATUES.items() if piece in name), None)
+    is_old = tags.get("historic") in ("monument", "memorial")
+    is_work = is_old or bool(kinds & {"statue", "bust", "sculpture", "obelisk"})
+    if any(piece in name for piece in NOT_FIGURES) or not is_work or kinds & {"plaque", "mural"}:
+        return None
+    matter = "stone" if tags.get("material") in ("stone", "marble", "limestone") else "bronze"
+    if "bust" in kinds:
+        return ["bust"], matter
+    if known:
+        return known
+    return (["gentleman"], matter) if "statue" in kinds else None
+
+
+def statues(
+    osm: Osm, heights: Heights, streets: list[Street], solid: list[shapely.Polygon], taken: list[tuple[float, float]]
+) -> list[dict]:
+    """The statues of the squares and gardens that have no model of their own, each looking at the nearest street."""
+    walls = shapely.STRtree(solid)
+    lines = [street.line for street in streets if street.way != Way.RAIL]
+    ways = shapely.STRtree(lines)
+    found, spots = [], [shapely.Point(spot) for spot in taken]
+    for feature in [*osm.areas, *osm.nodes]:
+        figures = figures_of(feature.tags)
+        if not figures or feature.shape.area > 400:
+            continue
+        spot = feature.shape.centroid
+        if any(spot.distance(other) < 14 for other in spots) or len(walls.query(spot, predicate="within")):
+            continue
+        spots.append(spot)
+        near = shapely.ops.nearest_points(lines[int(ways.nearest(spot) or 0)], spot)[0]
+        dx, dy = near.x - spot.x, near.y - spot.y
+        x, z = to_local(spot.x, spot.y)
+        ground = round(float(heights.terrain.sample(spot.x, spot.y)[0]), 2)
+        found.append(
+            {
+                "id": "statue", "x": round(x, 2), "z": round(z, 2), "length": 0, "width": 0,
+                # In the game, 0 is looking south.
+                "angle": round(math.atan2(dx, -dy), 3), "ground": ground, "lowest": ground, "outline": [],
+                "figures": figures[0], "finish": figures[1],
+            }
+        )  # fmt: skip
     return found
 
 

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { WORLD_CACHE } from "../src/sw/pages";
+
 test("the city opens without a connection", async ({ page, context }) => {
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -7,7 +9,7 @@ test("the city opens without a connection", async ({ page, context }) => {
   await page.reload();
   await expect(page.getByRole("button", { name: /Entrar en la ciudad/ })).toBeVisible({ timeout: 120_000 });
   await expect
-    .poll(() => page.evaluate(async () => (await (await caches.open("world")).keys()).length))
+    .poll(() => page.evaluate(async (name) => (await (await caches.open(name)).keys()).length, WORLD_CACHE))
     .toBeGreaterThan(20);
   await context.setOffline(true);
   await page.reload();

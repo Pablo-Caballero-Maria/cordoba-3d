@@ -62,7 +62,10 @@ ${WALLS}
 
 // Here the normal is already the world's.
 Skin roof(float cover, vec3 n, vec2 dx, vec2 dy) {
+  // Its own photo, or the colour the pipeline read in it. The sides of a step have no photo.
+  float seen = uTileBox.w * smoothstep(0.35, 0.5, n.y);
   vec3 taken = pow(vTint.rgb / 255.0, vec3(2.2)) * 1.5;
+  taken = mix(taken, textureGrad(uTileMap, (vPlace.xz - uTileBox.xy) / uTileBox.z, dx / uTileBox.z, dy / uTileBox.z).rgb, seen);
   Skin skin = Skin(taken, 0.95, 0.0, vec3(0.0), vec3(0.0, 0.0, 1.0));
   vec2 down = length(n.xz) > 0.02 ? normalize(n.xz) : vec2(0.0, 1.0);
   vec2 side = vec2(-down.y, down.x);
@@ -71,22 +74,23 @@ Skin roof(float cover, vec3 n, vec2 dx, vec2 dy) {
   vec2 p = vec2(dot(vPlace.xz, side), -dot(vPlace.xz, down) * steep);
   vec2 px = vec2(dot(dx, side), -dot(dx, down) * steep), py = vec2(dot(dy, side), -dot(dy, down) * steep);
   vec2 w = max(abs(px) + abs(py), vec2(1e-3));
-  float grime = fbm(vPlace.xz * 0.35);
+  // The photo already has the stains.
+  float grime = mix(fbm(vPlace.xz * 0.35), 0.5, seen * 0.7);
   if (cover == ${Cover.Tiles}.0) {
     vec3 clay = mix(srgb(vec3(178, 140, 100)), srgb(vec3(196, 126, 88)), hash2(floor(vPlace.xz * 0.04)));
-    skin.colour = mix(clay, taken, 0.55) * (0.84 + 0.3 * grime);
+    skin.colour = mix(clay, taken, mix(0.55, 0.92, seen)) * (0.84 + 0.3 * grime);
     coat(skin, ${layer("tiles")}, p, px, py, 1.0);
   } else if (cover == ${Cover.Metal}.0) {
     float near_ = 1.0 - smoothstep(0.12, 0.3, w.x);
-    skin.colour = mix(taken, vec3(dot(taken, vec3(0.33))), 0.3) * (0.92 + 0.06 * lines(p.x, 0.45, 0.2, w.x)) * (0.85 + 0.25 * grime);
+    skin.colour = mix(taken, vec3(dot(taken, vec3(0.33))), 0.3 * (1.0 - seen)) * (0.92 + 0.06 * lines(p.x, 0.45, 0.2, w.x)) * (0.85 + 0.25 * grime);
     skin.normal = normalize(vec3(cos(p.x * 13.96) * 0.45 * near_, 0.0, 1.0));
     skin.rough = 0.55;
     skin.metal = 0.25;
   } else if (cover == ${Cover.ClayTerrace}.0) {
-    skin.colour = mix(srgb(vec3(176, 98, 70)), taken, 0.5) * (0.86 + 0.24 * grime);
+    skin.colour = mix(srgb(vec3(176, 98, 70)), taken, mix(0.5, 1.0, seen)) * (0.86 + 0.24 * grime);
     coat(skin, ${layer("paving")}, p * 1.6, px * 1.6, py * 1.6, 0.6);
   } else {
-    skin.colour = mix(vec3(0.5, 0.47, 0.42), taken, 0.65) * (0.8 + 0.34 * grime);
+    skin.colour = mix(vec3(0.5, 0.47, 0.42), taken, mix(0.65, 1.0, seen)) * (0.8 + 0.34 * grime);
     coat(skin, ${layer("concrete")}, p, px, py, 0.7);
   }
   vec3 out_ = skin.normal;
@@ -127,7 +131,8 @@ export interface FacadeOptions {
 }
 
 export function createFacadeMaterial(shared: SharedUniforms, options: FacadeOptions): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ side: DoubleSide, roughness: 1, metalness: 0 });
+  // Every wall and roof looks outwards, so its back is never drawn; only its shadow needs both sides.
+  const material = new MeshStandardMaterial({ shadowSide: DoubleSide, roughness: 1, metalness: 0 });
   if (options.rich) material.defines = { ...material.defines, RICH: "" };
   const own = {
     ...(options.picture ?? { uTileMap: { value: null }, uTileBox: { value: new Vector4(0, 0, 1, 0) } }),
@@ -162,7 +167,7 @@ export function createFacadeMaterial(shared: SharedUniforms, options: FacadeOpti
             float arch = size.w + sqrt(max(size.x * size.x - turned.x * turned.x, 0.0));
             if (turned.x < size.x && turned.y < size.y && vPlace.y > size.z - 2.0 && vPlace.y < arch) discard;
           }
-          vec3 outward = normalize(vFace) * (gl_FrontFacing ? 1.0 : -1.0);
+          vec3 outward = normalize(vFace);
           Skin skin;
           if (vLook.w > 0.5) {
             skin = roof(vTint.w, outward, dFdx(vPlace.xz), dFdy(vPlace.xz));

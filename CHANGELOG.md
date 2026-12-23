@@ -6,6 +6,38 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [1.2.0] - 2026-12-23
+
+### Añadido
+
+- Tejados, terrazas y patios con la forma que midió el LiDAR del IGN de 2024, con un error mediano de 6 cm.
+- Cada árbol en su sitio, con su altura, su copa y su verde.
+- La foto aérea de 25 cm, sin bruma ni sombras, en los tejados y en el suelo.
+- El Guadalquivir refleja la ciudad, y hay hierba en parques, riberas y campo.
+- Las estatuas de la ciudad, esculpidas: el Gran Capitán, Séneca, Maimónides, Averroes, Góngora, Osio y otras, y los
+  triunfos de San Rafael.
+- Las terrazas de los bares, con sus mesas y sombrillas donde las vio el láser.
+- Fachadas según la fotografía del Catastro en toda la ciudad: 20 899 edificios, frente a 6 418.
+
+### Cambiado
+
+- El relieve sigue el suelo medido: taludes, rampas y orillas en su sitio.
+- Las fachadas en curva son una sola pared, con sus ventanas y cornisas seguidas.
+- Colores más fieles a las fotos, y oficinas con luces por plantas de noche.
+- Los coches aparcados y las farolas solo están en las zonas con edificios.
+- La calidad alta busca el máximo realismo a 30 imágenes por segundo, ajustando la resolución si hace falta.
+- Ya no se dibuja lo que queda fuera de la vista, detrás de los edificios o de espaldas. Con el tiempo ganado, los
+  árboles tienen hojas, y los balcones, rejas y toldos su relieve, casi al doble de distancia.
+- Las casas encaladas son blancas aunque la foto del Catastro sea amarillenta.
+
+### Corregido
+
+- Si la tarjeta gráfica se queda sin memoria, el juego sigue donde estaba con menos detalle.
+- El buscador avisa cuando no puede cargar las calles.
+- La ciudad nueva sustituye a la que el navegador tenía guardada.
+- Medio centenar de lugares estaban entre 10 y 100 metros más allá: ahora están donde los dibuja OpenStreetMap.
+- Los muros que asoman por un extremo detrás de la casa de al lado ya no quedan sin dibujar.
+
 ## [1.1.1] - 2026-12-23
 
 ### Corregido
@@ -51,7 +83,8 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 - Cuentas opcionales (usuario y contraseña) para llevar la partida a varios dispositivos.
 - Pipeline en Python que descarga las fuentes abiertas y escribe el mundo.
 
-[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.1...HEAD
+[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/releases/tag/v1.0.0

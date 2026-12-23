@@ -78,9 +78,27 @@ def test_a_photograph_without_a_building_says_nothing():
 
 def test_whitewash_in_the_shade_is_still_white():
     shaded = facades.to_lab(np.array([150, 156, 168]))
-    red, green, blue = facades.from_lab(facades.settle(shaded, 80))
+    red, green, blue = facades.from_lab(facades.settle(shaded, 80, np.zeros(2)))
     assert min(red, green, blue) > 205
     assert red >= blue
+
+
+def test_a_white_house_in_a_yellowish_photograph_is_white():
+    picture, boxes = front((228, 222, 202))
+    picture[420:] = (120, 113, 96)
+    sight = Sight("1")
+    facades.read_colours(picture, built(), boxes, sight)
+    assert sight.wall is not None
+    assert np.hypot(*facades.to_lab(np.array(sight.wall))[1:]) < 6
+
+
+def test_the_cast_of_a_photograph_is_read_only_from_a_grey_ground():
+    picture, boxes = front(WHITE)
+    picture[420:] = (120, 113, 96)
+    assert facades.cast_of(picture, built(), boxes)[1] > 4
+    picture[420:] = (60, 130, 40)
+    assert (facades.cast_of(picture, built(), boxes) == facades.USUAL_CAST).all()
+    assert (facades.cast_of(picture, np.ones((480, 640), dtype=bool), boxes) == facades.USUAL_CAST).all()
 
 
 def test_a_mask_is_kept_in_a_few_letters():

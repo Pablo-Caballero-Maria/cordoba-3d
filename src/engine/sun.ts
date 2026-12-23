@@ -24,6 +24,12 @@ interface Cascades {
 
 const UP = new Vector3(0, 1, 0);
 const ORIGIN = new Vector3();
+/**
+ * Layers for what isn't for everyone. In only one of the two maps of shadows: a detailed shape in the sharp one, which
+ * is seen as usual, and a plain one that takes its place in the wide one and is never seen. And what the player
+ * can't see because a building hides it, though its shadow may show.
+ */
+export const LAYERS = { sharp: 1, wide: 2, hidden: 3 } as const;
 /** Share of the sharp map that fades into the wide one. */
 const FADE = 0.15;
 
@@ -46,6 +52,20 @@ class CityShadow extends SunLightShadow {
   reach = 420;
   /** How far towards the sun something can be and still cast its shadow here. */
   ceiling = 300;
+
+  constructor() {
+    super();
+    // With more than the first layer, the renderer asks this camera and not the player's what casts shadows.
+    this.camera.layers.enable(LAYERS.sharp);
+  }
+
+  /** The renderer asks for it just before it draws each map. */
+  override getCamera(cascade = 0): OrthographicCamera {
+    this.camera.layers.set(0);
+    this.camera.layers.enable(cascade ? LAYERS.wide : LAYERS.sharp);
+    this.camera.layers.enable(LAYERS.hidden);
+    return super.getCamera(cascade) as OrthographicCamera;
+  }
 
   override updateMatrices(light: Light, view?: Camera): void {
     if (!view || !("fov" in view)) return;
@@ -112,7 +132,9 @@ export class CitySun extends SunLight {
     // From the air there is a lot to draw and nothing moves fast: every other frame is enough.
     this.shadow.autoUpdate = height < 25;
     this.shadow.needsUpdate = ++this.frame % 2 === 0;
-    this.shadow.sharp = Math.min(38 + height * 1.6, 520);
+    // The more points the map has, the more ground it can cover without looking blurred.
+    const near = this.shadow.mapSize.x > 2048 ? 52 : 38;
+    this.shadow.sharp = Math.min(near + height * 1.6, 520);
     this.shadow.reach = Math.min(420 + height * 9, 3600);
     this.shadow.ceiling = Math.min(120 / Math.max(direction.y, 0.12), 700);
   }

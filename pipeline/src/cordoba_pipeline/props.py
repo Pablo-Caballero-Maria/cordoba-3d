@@ -32,6 +32,8 @@ class Kind(IntEnum):
     CAR = 10
     CROSSING = 11
     DRINKING_WATER = 12
+    TABLE = 13
+    PARASOL = 14
 
 
 @dataclass(slots=True)
@@ -141,7 +143,7 @@ def lamps(streets: list[Street], solid: shapely.STRtree) -> list[Prop]:
             side = (street.width / 2 + (0.35 if old else 0.9)) * (1 if step % 2 else -1)
             x, y = a.x - dy * side, a.y + dx * side
             found.append(Prop(Kind.LANTERN if old else Kind.LAMP, x, y, _angle(a.x - x, a.y - y)))
-    return _outside(found, solid)
+    return _outside(_beside(found, solid, 90), solid)
 
 
 def parked(streets: list[Street], areas: list[Area], solid: shapely.STRtree) -> list[Prop]:
@@ -163,6 +165,8 @@ def parked(streets: list[Street], areas: list[Area], solid: shapely.STRtree) -> 
                 offset = (street.width / 2 - 0.15) * side
                 heading = _angle(dx * -side, dy * -side)
                 found.append(Prop(Kind.CAR, a.x - dy * offset, a.y + dx * offset, heading, int(rng.integers(256))))
+    # Nobody parks along a country road.
+    found = _beside(found, solid, 28)
     for area in areas:
         if area.surface == Surface.PARKING and area.polygon.area > 120:
             found.extend(_rows(area.polygon, rng))
@@ -190,6 +194,32 @@ def _rows(polygon: shapely.Polygon, rng: np.random.Generator) -> list[Prop]:
     return found
 
 
+def terraces(things: np.ndarray, streets: list[Street], areas: list[Area], solid: shapely.STRtree) -> list[Prop]:
+    """The tables and parasols of the bars, where the LiDAR saw something of their size in a square."""
+    paved = (Surface.PLAZA, Surface.SETTS, Surface.PEBBLES)
+    squares = [area.polygon for area in areas if area.surface in paved]
+    walks = [street.line.buffer(street.width / 2) for street in streets if street.way == Way.PEDESTRIAN]
+    if not len(things) or not squares + walks:
+        return []
+    low = things[(things[:, 2] > 0.9) & (things[:, 2] < 3.6) & (things[:, 3] < 6)]
+    inside = np.unique(shapely.STRtree([*squares, *walks]).query(shapely.points(low[:, :2]), predicate="within")[0])
+    rng = np.random.default_rng(17)
+    found = [
+        Prop(Kind.PARASOL if tall > 1.8 else Kind.TABLE, x, y, rng.uniform(0, math.pi), int(rng.integers(256)))
+        for x, y, tall, _ in low[inside]
+    ]
+    return _outside(found, solid)
+
+
+def _beside(props: list[Prop], solid: shapely.STRtree, reach: float) -> list[Prop]:
+    """Keeps the props that have a building within reach, in metres."""
+    if not props:
+        return []
+    points = shapely.points([p.x for p in props], [p.y for p in props])
+    near = set(solid.query(points, predicate="dwithin", distance=reach)[0].tolist())
+    return [prop for i, prop in enumerate(props) if i in near]
+
+
 def _outside(props: list[Prop], solid: shapely.STRtree) -> list[Prop]:
     """Drops the props that fall inside a building."""
     if not props:
@@ -199,6 +229,15 @@ def _outside(props: list[Prop], solid: shapely.STRtree) -> list[Prop]:
     return [prop for i, prop in enumerate(props) if i not in inside]
 
 
-def every(osm: Osm, streets: list[Street], areas: list[Area], footprints: list[shapely.Polygon]) -> list[Prop]:
+def every(
+    osm: Osm, streets: list[Street], areas: list[Area], footprints: list[shapely.Polygon], things: np.ndarray
+) -> list[Prop]:
+    """`things` is what stands in the streets and is not a plant: x, y, height and width."""
     axes, solid = Axes(streets), shapely.STRtree(footprints)
-    return [*mapped(osm, axes), *containers(axes), *lamps(streets, solid), *parked(streets, areas, solid)]
+    return [
+        *mapped(osm, axes),
+        *containers(axes),
+        *lamps(streets, solid),
+        *parked(streets, areas, solid),
+        *terraces(things, streets, areas, solid),
+    ]

@@ -1,11 +1,12 @@
 "use client";
 /** Starts the game on a canvas and keeps it in step with the settings, the progress and the weather. */
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 import { loadGameData } from "@/engine/data";
 import type { Game, Status } from "@/engine/game";
 import type { Action } from "@/engine/input";
+import { lower, type QualityLevel } from "@/engine/quality";
 import { fromHash, toHash, type View } from "@/lib/game/link";
 import { CATEGORY_INFO, seenFrom } from "@/lib/game/places";
 import { experience, levelOf } from "@/lib/game/progress";
@@ -24,7 +25,15 @@ const TITLE: View = { x: 150, z: 205, up: 34, yaw: 205, pitch: -7, mode: "fly", 
 
 export const lastView = (): View | null => fromHash(readStored(LAST_VIEW_KEY) ?? "");
 
-export function useEngine(canvas: RefObject<HTMLCanvasElement | null>): void {
+/** How to go on after losing the graphics card, while the player doesn't choose another quality. */
+interface Rescue {
+  chosen: QualityLevel | "auto";
+  level: QualityLevel;
+  times: number;
+}
+
+/** Returns what the canvas must have as its key: a WebGL context can't be used by two renderers. */
+export function useEngine(canvas: RefObject<HTMLCanvasElement | null>): string {
   const quality = useSettings((state) => state.quality);
   const ground = useSettings((state) => state.ground);
   const choice = useSettings((state) => state.weather);
@@ -33,22 +42,26 @@ export function useEngine(canvas: RefObject<HTMLCanvasElement | null>): void {
   const hour = useGame((state) => state.hour);
   const playing = useGame((state) => state.playing);
   const found = useProgress((state) => state.progress.places);
+  const [rescue, setRescue] = useState<Rescue | null>(null);
+  const level = rescue?.chosen === quality ? rescue.level : quality;
+  const life = `${quality} ${rescue?.times ?? 0}`;
 
   useEffect(() => {
+    const surface = canvas.current;
     let running: Game | undefined;
     let gone = false;
     const start = async (): Promise<void> => {
       // three.js and the engine arrive after the page has been painted.
       const [data, { Game }] = await Promise.all([loadGameData(), import("@/engine/game")]);
-      if (gone || !canvas.current) return;
+      if (gone || !surface) return;
       const state = useGame.getState();
       const view = state.game ? state.game.view : (fromHash(location.hash) ?? TITLE);
       const options = {
-        quality: quality === "auto" ? undefined : quality,
+        quality: level === "auto" ? undefined : level,
         hour: state.hour ?? view.hour,
         view,
       };
-      running = new Game(canvas.current, data, { onStatus, onAction, onPick }, options);
+      running = new Game(surface, data, { onStatus, onAction, onPick }, options);
       running.setPlaying(state.playing);
       useGame.setState({ game: running, data, hour: options.hour });
       running.start();
@@ -57,21 +70,41 @@ export function useEngine(canvas: RefObject<HTMLCanvasElement | null>): void {
     };
     start().catch((error: unknown) => {
       console.error(error);
-      if (!gone) useGame.setState({ failed: error instanceof Error ? error.message : String(error) });
+      // The title says what has happened and offers to try again.
+      if (!gone)
+        useGame.setState({ failed: error instanceof Error ? error.message : String(error), playing: false });
     });
     const resize = (): void => running?.resize();
     const leave = (): void => {
       if (running && useGame.getState().playing) store(LAST_VIEW_KEY, toHash(running.view));
     };
+    // The card has run out of memory or has started again. Browsers don't always give a lost context back, so
+    // the game goes on in a new canvas, once the card has had time to let go of the old one.
+    let wait: ReturnType<typeof setTimeout>;
+    const revive = (): void => {
+      if (!running) return;
+      const { quality: before } = running;
+      wait = setTimeout(() => {
+        setRescue((last) => ({ chosen: quality, level: lower(before), times: (last?.times ?? 0) + 1 }));
+        useGame.getState().notify({
+          title: "La tarjeta gráfica se ha quedado sin memoria",
+          text: "Seguimos con un poco menos de detalle. Puedes cambiarlo en los ajustes.",
+          tone: "plain",
+        });
+      }, 800);
+    };
+    surface?.addEventListener("webglcontextlost", revive);
     window.addEventListener("resize", resize);
     window.addEventListener("pagehide", leave);
     return () => {
       gone = true;
+      clearTimeout(wait);
+      surface?.removeEventListener("webglcontextlost", revive);
       window.removeEventListener("resize", resize);
       window.removeEventListener("pagehide", leave);
       running?.dispose();
     };
-  }, [canvas, quality]);
+  }, [canvas, quality, level, life]);
 
   useEffect(() => game?.setGround(ground), [game, ground]);
   useEffect(() => game?.sound.setOn(sound && playing), [game, sound, playing]);
@@ -93,6 +126,7 @@ export function useEngine(canvas: RefObject<HTMLCanvasElement | null>): void {
     const { clouds, rain, fog } = sky;
     game.setWeather({ clouds, rain, fog, wind: Math.min((report?.wind ?? 10) / 50, 1) });
   }, [game, report, choice]);
+  return life;
 }
 
 let asked = { x: Infinity, z: Infinity, at: 0 };

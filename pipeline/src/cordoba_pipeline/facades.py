@@ -95,6 +95,9 @@ class Sight:
 
 _XYZ = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
 _WHITE = np.array([0.9505, 1.0, 1.089])
+# Green-red and blue-yellow of the ground of a street in a neutral light, and what the cameras usually add to it.
+GROUND = np.array([0.0, 4.0])
+USUAL_CAST = np.array([-1.5, 5.5])
 
 
 def to_lab(rgb: np.ndarray) -> np.ndarray:
@@ -144,14 +147,33 @@ def wall_colour(lab: np.ndarray, weight: np.ndarray) -> np.ndarray:
     return lit.mean(0)
 
 
-def settle(lab: np.ndarray, brightest: float) -> np.ndarray:
+def cast_of(picture: np.ndarray, built: np.ndarray, boxes: list[list]) -> np.ndarray:
+    """How much red and yellow the camera added, judging by the ground, which is asphalt or granite: grey."""
+    tall = built.shape[0]
+    ground = ~built
+    ground[: int(tall * 0.8)] = False
+    for _, _, x0, y0, x1, y1 in boxes:
+        ground[max(int(y0), 0) : int(y1) + 1, max(int(x0), 0) : int(x1) + 1] = False
+    if ground.mean() < 0.02:
+        return USUAL_CAST
+    lab = to_lab(picture[ground][:: max(int(ground.sum()) // 3000, 1)])
+    grey = (np.hypot(lab[:, 1], lab[:, 2]) < 26) & (lab[:, 0] > 18) & (lab[:, 0] < 92)
+    # Grass, red tiles or somebody's car say nothing about the light.
+    if grey.mean() < 0.6:
+        return USUAL_CAST
+    return np.clip(np.median(lab[grey], axis=0)[1:] - GROUND, (-3, -4), (3, 9))
+
+
+def settle(lab: np.ndarray, brightest: float, cast: np.ndarray) -> np.ndarray:
     """A colour as it would be in a well exposed photograph. The shade of a street is bluish; its walls are not."""
+    lab = lab - (0, *cast)
     chroma = float(np.hypot(lab[1], lab[2]))
     # Next to a deep red or an ochre there may be nothing white to tell how dark the photograph is.
     gain = min(94 / max(brightest, 40), 1.15 if chroma > 22 else 2.35)
     light = float(np.clip(lab[0] * gain, 12, 95))
     red, yellow = float(lab[1]), float(lab[2])
-    if yellow < 1 and chroma < 14:
+    # Only a strong blue is paint: lavender and sky blue walls are white ones under the sky.
+    if yellow < 1 and chroma < 24:
         red, yellow, chroma = min(red * 0.4, 1.0), 3.0, 3.0
     if chroma < 9:
         # Whitewash and pale renders are never as grey as the shade makes them.
@@ -182,7 +204,8 @@ def read_colours(picture: np.ndarray, built: np.ndarray, boxes: list[list], sigh
     # The building that was photographed is in the middle; its neighbours, at the sides.
     wall = wall_colour(to_lab(picture[ys, xs]), np.exp(-(((xs / wide - 0.5) / 0.26) ** 2)))
     brightest = float(np.percentile(to_lab(picture[built][:: max(built.sum() // 4000, 1)])[:, 0], 97))
-    sight.wall = from_lab(settle(wall, brightest))
+    cast = cast_of(picture, built, boxes)
+    sight.wall = from_lab(settle(wall, brightest, cast))
 
     def unlike(colours: np.ndarray) -> np.ndarray:
         """Which colours are another paint, not the wall in another light."""
@@ -210,7 +233,7 @@ def read_colours(picture: np.ndarray, built: np.ndarray, boxes: list[list], sigh
             vivid = other[chroma >= np.median(chroma)]
             if len(other) > 0.4 * len(ring) or np.median(np.hypot(vivid[:, 1], vivid[:, 2])) > 20:
                 sight.framed = True
-                sight.trim = from_lab(settle(np.median(vivid, axis=0), brightest))
+                sight.trim = from_lab(settle(np.median(vivid, axis=0), brightest, cast))
     # The foot of the wall.
     feet = []
     for x in range(margin, wide - margin, 4):
@@ -223,7 +246,7 @@ def read_colours(picture: np.ndarray, built: np.ndarray, boxes: list[list], sigh
         other = unlike(foot)
         if other.mean() > 0.5:
             sight.plinth = True
-            colour = from_lab(settle(np.median(foot[other], axis=0), brightest))
+            colour = from_lab(settle(np.median(foot[other], axis=0), brightest, cast))
             sight.trim = sight.trim or colour
     doors = [b for b in boxes if b[0].startswith("door") and b[1] > 0.32]
     if doors:

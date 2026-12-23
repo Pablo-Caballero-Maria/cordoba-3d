@@ -455,7 +455,7 @@ export function buildTower(site: Site, x: number, z: number, ground: number): vo
       );
     }
   }
-  angel(kit, x, y + 50.4, z, 1.25);
+  site.stand("archangel", GOLD, { x, y: y + 50.4, z, size: 1.4, turn: 0, reach: 2500 });
   kit.box(x, y + 30.4, z, 0.1, 0.1, 6, IRON, TURN);
   site.place(kit.build(), x, z, 6000);
   site.collision.addBlock({
@@ -509,38 +509,5 @@ function openings(
         10,
       );
     }
-  }
-}
-
-/** Saint Raphael, the city's keeper, who also crowns the triumphs: robe, wings and staff. */
-export function angel(kit: Kit, x: number, y: number, z: number, size: number, finish = GOLD): void {
-  const s = size;
-  kit
-    .lathe(
-      x,
-      y,
-      z,
-      [
-        [0.42 * s, 0],
-        [0.36 * s, 0.5 * s],
-        [0.24 * s, 1.15 * s],
-        [0.27 * s, 1.5 * s],
-        [0.1 * s, 1.72 * s],
-      ],
-      finish,
-      10,
-    )
-    .sphere(x, y + 1.86 * s, z, 0.15 * s, finish, 1.15, 8)
-    .bar([x + 0.42 * s, y + 0.1 * s, z], [x + 0.42 * s, y + 2.2 * s, z], 0.03 * s, finish)
-    .bar([x + 0.2 * s, y + 1.45 * s, z], [x + 0.42 * s, y + 1.2 * s, z], 0.06 * s, finish);
-  for (const side of [-1, 1]) {
-    const wing = polygon([
-      [0, 1.5 * s],
-      [side * 0.5 * s, 2 * s],
-      [side * 0.72 * s, 1.5 * s],
-      [side * 0.55 * s, 0.6 * s],
-      [side * 0.12 * s, 1.05 * s],
-    ]);
-    kit.extrude(wing, 0.06 * s, finish, new Matrix4().setPosition(x, y, z - 0.2 * s));
   }
 }

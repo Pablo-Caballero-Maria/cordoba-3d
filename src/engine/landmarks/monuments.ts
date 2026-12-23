@@ -1,8 +1,7 @@
 /** Towers, triumphs, statues and temples, each built with a few pieces where the maps say they are. */
 import { ExtrudeGeometry, Matrix4, Vector3, type BufferGeometry } from "three";
 
-import { BRONZE, IRON, Kit, LAMP, MARBLE, PALE_STONE, STONE, Stuff, type Finish } from "../kit";
-import { angel } from "./mezquita";
+import { BRONZE, GOLD, IRON, Kit, LAMP, MARBLE, PALE_STONE, STONE, Stuff, type Finish } from "../kit";
 import { archHole, archPoints, polygon, rectangle } from "./shapes";
 import { gameY, pairs, type LandmarkRecord, type Site } from "./site";
 
@@ -235,16 +234,10 @@ export function buildAlbolafia(site: Site, spot: LandmarkRecord): void {
     wheel.add(new Kit().box(0, -0.5, 0, 0.08, 1, 1.9, wood).build(), wood, paddle);
   }
   wheel.bar([0, 0, -2.4], [0, 0, 1.6], 0.3, wood, 8);
-  const turning = site.repeat(wheel.build(), [new Matrix4()], wheelAt[0], wheelAt[1], 1500);
-  const spin = new Matrix4();
-  site.animate((time) => {
-    spin
-      .makeRotationY(turn)
-      .multiply(new Matrix4().makeRotationZ(time * 0.12))
-      .setPosition(wheelAt[0], y + 3.4, wheelAt[1]);
-    turning.setMatrixAt(0, spin);
-    turning.instanceMatrix.needsUpdate = true;
-  });
+  const turning = site.place(wheel.build(), wheelAt[0], wheelAt[1], 1500);
+  turning.position.set(wheelAt[0], y + 3.4, wheelAt[1]);
+  turning.rotation.order = "YXZ";
+  site.animate((time) => turning.rotation.set(0, turn, time * 0.12));
 }
 
 /** A triumph of Saint Raphael: a base, a column and the archangel in gold. */
@@ -290,7 +283,7 @@ export function buildTriumph(site: Site, spot: LandmarkRecord, height: number, r
       14,
     );
     kit.box(x, y + 21.6, z, 2.2, 0.5, 2.2, STONE, 0.4);
-    angel(kit, x, y + 22.1, z, 2);
+    site.stand("archangel", GOLD, { x, y: y + 22.1, z, size: 2.2, turn: 0, reach: 2000 });
     site.collision.addBlock({ x, z, bottom: y - 1, top: y + 8, radius: 3.4 });
   } else {
     kit.cylinder(x, y, z, 2.2 * scale + 0.5, 2.3 * scale + 0.6, 0.5, PALE_STONE, 8);
@@ -311,7 +304,9 @@ export function buildTriumph(site: Site, spot: LandmarkRecord, height: number, r
       MARBLE,
       14,
     );
-    angel(kit, x, from + 13.2 * scale, z, 0.8 + scale);
+    const top = from + 13.2 * scale;
+    const finish = spot.finish === "stone" ? MARBLE : GOLD;
+    site.stand("archangel", finish, { x, y: top, z, size: 0.8 + scale, turn: spot.angle, reach: 1200 });
     site.collision.addBlock({ x, z, bottom: y - 1, top: y + 6, radius: 2.3 * scale + 0.5 });
   }
   site.place(kit.build(), x, z, 3000);
@@ -328,84 +323,54 @@ export function buildGranCapitan(site: Site, spot: LandmarkRecord): void {
     .box(x, y + 0.9, z, 4.2, 4, 2.4, { colour: "#9c8c7c", stuff: Stuff.Marble });
   kit.box(x, y + 4.9, z, 4.7, 0.35, 2.8, PALE_STONE);
   const top = y + 5.25;
-  // The horse walks to the south, its long side along z.
-  const horse = new Kit();
-  horse
-    .sphere(0, 1.75, -0.65, 0.56, BRONZE, 1.05)
-    .sphere(0, 1.8, 0.6, 0.55, BRONZE, 1.05)
-    .add(
-      new Kit()
-        .cylinder(0, -0.9, 0, 0.5, 0.52, 1.5, BRONZE, 12)
-        .build()
-        .rotateX(Math.PI / 2),
-      BRONZE,
-      new Matrix4().setPosition(0, 1.78, -0.15),
-    )
-    .bar([0, 2, 0.85], [0, 3, 1.5], 0.28, BRONZE, 8)
-    .bar([0, 3.05, 1.42], [0, 2.7, 2.05], 0.18, BRONZE, 8)
-    .bar([0, 1.95, -1.15], [0, 1, -1.5], 0.09, BRONZE, 6);
-  for (const [side, front, lift] of [
-    [-0.27, 0.75, 0],
-    [0.27, 0.95, 0.5],
-    [-0.27, -0.95, 0],
-    [0.27, -0.75, 0],
-  ]) {
-    horse.bar([side, 1.6, front * 0.85], [side, 0.8 + lift, front + lift * 0.7], 0.15, BRONZE, 6);
-    horse.bar(
-      [side, 0.8 + lift, front + lift * 0.7],
-      [side, lift * 0.8, front + lift * 0.3],
-      0.09,
-      BRONZE,
-      6,
-    );
-  }
-  horse
-    .lathe(
-      0,
-      2.15,
-      -0.1,
-      [
-        [0.34, 0],
-        [0.3, 0.3],
-        [0.38, 0.95],
-        [0.2, 1.25],
-      ],
-      BRONZE,
-      10,
-    )
-    .sphere(0, 3.6, -0.05, 0.19, MARBLE, 1.2)
-    .bar([0.34, 3.1, 0], [0.55, 2.6, 0.5], 0.09, BRONZE)
-    .bar([-0.34, 3.1, 0], [-0.6, 2.7, 0.35], 0.09, BRONZE);
-  for (const side of [-1, 1])
-    horse
-      .bar([side * 0.3, 2.3, 0], [side * 0.62, 1.3, 0.25], 0.14, BRONZE)
-      .bar([side * 0.62, 1.3, 0.25], [side * 0.6, 0.85, 0.05], 0.1, BRONZE);
-  site.place(horse.build().scale(1.15, 1.15, 1.15).translate(x, top, z), x, z, 1500);
+  // The horse walks to the south.
+  const at = { x, y: top, z, size: 1.75, turn: 0, reach: 1500 };
+  site.stand("horse", BRONZE, at);
+  site.stand("captain", BRONZE, at);
+  site.stand("captain-head", MARBLE, at);
   site.place(kit.build(), x, z, 2000);
   site.collision.addBlock({ x, z, bottom: y - 1, top: y + 5, halfWidth: 3.7, halfDepth: 2.7 });
+}
+
+/** A statue on its pedestal, a bust on its pillar or a small triumph, where the open maps have one. */
+export function buildStatue(site: Site, spot: LandmarkRecord): void {
+  const { x, z, angle: turn, figures = [] } = spot;
+  if (figures[0] === "triumph") return buildTriumph(site, spot, 11, false);
+  const y = gameY(spot.ground);
+  const finish = spot.finish === "stone" ? MARBLE : BRONZE;
+  const names = figures.filter((name) => name !== "triumph");
+  const kit = new Kit();
+  const isBust = names[0] === "bust";
+  const isSeated = names.includes("seated");
+  const wide = isBust ? 0.52 : 1.15 * names.length + (isSeated ? 0.35 : 0);
+  const deep = isBust ? 0.46 : isSeated ? 1.9 : 1.15;
+  const high = isBust ? 1.35 : isSeated ? 0.9 : 1.7;
+  kit
+    .box(x, y - 0.4, z, wide + 0.45, 0.62, deep + 0.45, STONE, turn)
+    .box(x, y + 0.2, z, wide, high - 0.2, deep, PALE_STONE, turn)
+    .box(x, y + high, z, wide + 0.14, 0.12, deep + 0.14, STONE, turn);
+  site.place(kit.build(), x, z, 500);
+  const [size, foot] = isBust ? [1.45, 0.61] : [1.25, 0];
+  names.forEach((name, i) => {
+    const side = (i - (names.length - 1) / 2) * 1.15;
+    const at = {
+      x: x + Math.cos(turn) * side,
+      y: y + high + 0.12 + foot * size,
+      z: z - Math.sin(turn) * side,
+    };
+    site.stand(name, finish, { ...at, size, turn });
+  });
+  site.collision.addBlock({ x, z, bottom: y - 1, top: y + high, halfWidth: wide / 2, halfDepth: deep / 2, angle: -turn }); // prettier-ignore
 }
 
 /** The Cristo de los Faroles: a stone cross among eight iron lanterns. */
 export function buildLanterns(site: Site, spot: LandmarkRecord): void {
   const y = gameY(spot.ground);
   const { x, z } = spot;
+  const cross: Finish = { colour: "#a39c90", stuff: Stuff.Marble };
   const kit = new Kit().box(x, y, z, 3, 0.3, 3, STONE).box(x, y + 0.3, z, 1.5, 1.1, 1.5, STONE);
-  kit.box(x, y + 1.4, z, 0.32, 4.2, 0.26, MARBLE).box(x, y + 4, z, 2.1, 0.3, 0.26, MARBLE);
-  kit.lathe(
-    x,
-    y + 2.7,
-    z + 0.2,
-    [
-      [0.05, 0],
-      [0.13, 0.5],
-      [0.17, 1.15],
-      [0.05, 1.35],
-      [0.1, 1.5],
-      [0, 1.65],
-    ],
-    MARBLE,
-    8,
-  );
+  kit.box(x, y + 1.4, z, 0.32, 4.2, 0.26, cross).box(x, y + 4, z, 2.1, 0.3, 0.26, cross);
+  site.stand("crucified", MARBLE, { x, y: y + 2.75, z: z + 0.24, size: 0.95, turn: 0 });
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2 + Math.PI / 8;
     const [px, pz] = [x + Math.cos(angle) * 2.5, z + Math.sin(angle) * 2.5];

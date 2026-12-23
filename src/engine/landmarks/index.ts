@@ -1,16 +1,20 @@
 /** The monuments made by hand, each built the first time the player comes near. */
 import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
   Group,
-  InstancedMesh,
   Mesh,
-  Vector3,
-  type BufferGeometry,
-  type Matrix4,
   type MeshStandardMaterial,
+  type Object3D,
+  type Vector3,
 } from "three";
 
+import type { Figure } from "@/lib/sculpt/figures";
+import type { WorldClient } from "@/worker/client";
 import type { Collision } from "../collision";
-import { Kit } from "../kit";
+import { Flock } from "../flock";
+import { Kit, Stuff, type Finish } from "../kit";
 import type { World } from "../world";
 import { buildDecks, buildRoman, buildSlab } from "./bridges";
 import { CHURCHES, buildChurch } from "./churches";
@@ -26,6 +30,7 @@ import {
   buildMalmuerta,
   buildMinaret,
   buildPuertaPuente,
+  buildStatue,
   buildTemple,
   buildTriumph,
   crownTower,
@@ -41,7 +46,7 @@ interface Job {
 }
 
 interface Piece {
-  mesh: Mesh;
+  object: Object3D;
   x: number;
   z: number;
   reach: number;
@@ -51,9 +56,13 @@ export class Landmarks {
   readonly group = new Group();
   private readonly jobs: Job[] = [];
   private readonly pieces: Piece[] = [];
+  private readonly geometries: BufferGeometry[] = [];
+  private readonly flocks: Flock[] = [];
   private readonly animations: ((time: number) => void)[] = [];
   private readonly site: Site;
+  private readonly casts = new Map<string, Promise<BufferGeometry>>();
   private doors = 0;
+  private gone = false;
 
   constructor(
     private readonly world: World,
@@ -62,25 +71,40 @@ export class Landmarks {
     shared: SharedUniforms,
     records: readonly LandmarkRecord[],
     bridges: readonly BridgeRecord[],
+    private readonly client: WorldClient,
   ) {
-    const show = (mesh: Mesh, x: number, z: number, reach: number): void => {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.pieces.push({ mesh, x, z, reach });
-      this.group.add(mesh);
+    const show = (object: Object3D, x: number, z: number, reach: number): void => {
+      this.pieces.push({ object, x, z, reach });
+      this.group.add(object);
+    };
+    const place = (geometry: BufferGeometry, x: number, z: number, reach = 2000): Mesh => {
+      const mesh = new Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.geometries.push(geometry);
+      show(mesh, x, z, reach);
+      return mesh;
     };
     this.site = {
       collision,
       kit: () => new Kit(),
-      place: (geometry: BufferGeometry, x, z, reach = 2000) =>
-        show(new Mesh(geometry, material), x, z, reach),
-      repeat: (geometry: BufferGeometry, matrices: Matrix4[], x, z, reach = 600) => {
-        const mesh = new InstancedMesh(geometry, material, Math.max(matrices.length, 1));
-        matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-        mesh.count = matrices.length;
-        mesh.frustumCulled = false;
-        show(mesh, x, z, reach);
-        return mesh;
+      place,
+      repeat: (geometry, matrices, x, z, reach = 600) => {
+        const flock = new Flock(geometry, material, matrices.length, { side: 32 });
+        for (const matrix of matrices) flock.add(matrix);
+        flock.finish();
+        this.flocks.push(flock);
+        show(flock.group, x, z, reach);
+      },
+      stand: (name, finish, { x, y, z, size, turn, reach = 400 }) => {
+        this.cast(name, finish)
+          .then((geometry) => {
+            if (this.gone) return;
+            const mesh = place(geometry, x, z, reach);
+            mesh.position.set(x, y, z);
+            mesh.rotation.y = turn;
+            mesh.scale.setScalar(size);
+          })
+          .catch((error: unknown) => console.warn("No statue", error));
       },
       open: (opening) => {
         const { x, z, angle, halfWidth, halfDepth, bottom, spring } = opening;
@@ -113,6 +137,8 @@ export class Landmarks {
     add("triunfo-puente", (spot) => buildTriumph(site, spot, 27, true));
     add("triunfo-compania", (spot) => buildTriumph(site, spot, 13, false));
     add("gran-capitan", (spot) => buildGranCapitan(site, spot));
+    for (const spot of records.filter((record) => record.id === "statue"))
+      jobs.push({ x: spot.x, z: spot.z, needsWorld: false, build: () => buildStatue(site, spot) });
     add("cristo-faroles", (spot) => buildLanterns(site, spot));
     add("templo-romano", (spot) => buildTemple(site, spot));
     add("corredera", (spot) => buildCorredera(site, spot));
@@ -139,6 +165,26 @@ export class Landmarks {
     jobs.push({ x: 0, z: 0, needsWorld: false, build: () => buildDecks(site, strips) });
   }
 
+  /** A figure in a material: all the statues that share both share the shape. */
+  private cast(name: Figure, finish: Finish): Promise<BufferGeometry> {
+    const key = `${name} ${finish.colour}`;
+    let made = this.casts.get(key);
+    if (!made) {
+      made = this.client.sculpt(name).then(({ position, normal, index }) => {
+        const { r, g, b } = new Color(finish.colour);
+        const paint = new Float32Array((position.length / 3) * 4);
+        for (let i = 0; i < paint.length; i += 4) paint.set([r, g, b, finish.stuff ?? Stuff.Plain], i);
+        const geometry = new BufferGeometry();
+        geometry.setAttribute("position", new BufferAttribute(position, 3));
+        geometry.setAttribute("normal", new BufferAttribute(normal, 3));
+        geometry.setAttribute("paint", new BufferAttribute(paint, 4));
+        return geometry.setIndex(new BufferAttribute(index, 1));
+      });
+      this.casts.set(key, made);
+    }
+    return made;
+  }
+
   /** Builds one pending monument at most, the nearest, and hides what is out of sight. */
   update(focus: Vector3, height: number): void {
     const ready = this.jobs
@@ -151,8 +197,8 @@ export class Landmarks {
       this.jobs.splice(this.jobs.indexOf(next), 1);
       next.build();
     }
-    for (const { mesh, x, z, reach } of this.pieces)
-      mesh.visible = Math.hypot(x - focus.x, z - focus.z) < reach + height * 2;
+    for (const { object, x, z, reach } of this.pieces)
+      object.visible = Math.hypot(x - focus.x, z - focus.z) < reach + height * 2;
   }
 
   /** Whether the four tiles around a monument have loaded. */
@@ -165,9 +211,8 @@ export class Landmarks {
   }
 
   dispose(): void {
-    for (const { mesh } of this.pieces) {
-      (mesh.geometry as BufferGeometry).dispose();
-      if (mesh instanceof InstancedMesh) mesh.dispose();
-    }
+    this.gone = true;
+    for (const geometry of this.geometries) geometry.dispose();
+    for (const flock of this.flocks) flock.dispose();
   }
 }

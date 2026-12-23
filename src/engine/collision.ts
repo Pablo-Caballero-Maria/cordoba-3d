@@ -83,6 +83,11 @@ export class Collision {
     });
   }
 
+  /** Where one can see and walk through a wall. */
+  get doorways(): readonly Opening[] {
+    return this.openings;
+  }
+
   private isOpen(x: number, z: number): boolean {
     return this.openings.some((opening) => insideBlock({ ...opening, top: opening.spring }, x, z));
   }

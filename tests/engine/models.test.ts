@@ -29,6 +29,7 @@ function yard(): { site: Site; shapes: BufferGeometry[]; solid: Collision } {
     collision: solid,
     kit: () => new Kit(),
     place: (shape: BufferGeometry) => void shapes.push(shape),
+    stand: () => undefined,
   } as unknown as Site;
   return { site, shapes, solid };
 }

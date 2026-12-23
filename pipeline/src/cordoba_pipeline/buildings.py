@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import math
 import multiprocessing
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -13,11 +14,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 import shapely
 from PIL import Image
-from shapely.geometry.polygon import orient
+from shapely import affinity
 
-from . import roofs
+from . import planes, roofs, sunlight
 from .catastro import Building, Cadastre, Part
-from .config import RAW, TILE, tile_box, tile_of
+from .config import TILE, tile_box, tile_of
 from .grids import Heights
 from .landmarks import HALL_CEILING, HALL_VOID, is_nave
 from .osm import OLD_TOWN, Feature, Osm, number, polygons
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
     from .looks import Look
 
 FLOOR = 3.05
+# Metres of a wall that may stick out from behind a neighbour without being seen.
+CORNER = 0.12
 
 
 class Style(IntEnum):
@@ -51,6 +54,10 @@ class Cover(IntEnum):
     METAL = 2
     STONE = 3
     CLAY_TERRACE = 4
+
+
+# Where to look along some walls, given how long they are: shares from 0 to 1.
+Spots = Callable[[np.ndarray], list[np.ndarray]]
 
 
 @dataclass(slots=True)
@@ -99,7 +106,9 @@ def clean(rings: list[np.ndarray], tolerance: float = 0.12) -> list[shapely.Poly
     """Valid, simplified and counter-clockwise footprints."""
     polygon = shapely.make_valid(shapely.Polygon(rings[0], rings[1:]))
     simple = [piece.simplify(tolerance) for piece in polygons(polygon)]
-    return [orient(piece) for piece in simple if piece.is_valid and piece.geom_type == "Polygon" and piece.area > 2.5]
+    return [
+        planes.solid(piece) for piece in simple if piece.is_valid and piece.geom_type == "Polygon" and piece.area > 2.5
+    ]
 
 
 def expected_height(floors: int) -> float:
@@ -131,6 +140,12 @@ def measure(polygon: shapely.Polygon, heights: Heights) -> float:
     return float(np.percentile(seen, 55)) if len(seen) >= 0.4 * len(values) else 0.0
 
 
+def storeys(floors: int, height: float, use: str) -> int:
+    """How many floors a measured height has: the cadastre's, unless they would be dwarfs' or giants'."""
+    tallest = 12.0 if use in ("industrial", "publicServices", "retail", "agriculture") else 4.8
+    return floors if floors and 2.3 <= height / floors <= tallest else max(1, round((height - 0.5) / 3.2))
+
+
 def choose_style(owner: Building, floors: int, area: float, old: bool) -> Style:
     """The kind of façade, from the use, the year and the neighbourhood."""
     use, year = owner.use, owner.year or 1970
@@ -153,7 +168,7 @@ def choose_style(owner: Building, floors: int, area: float, old: bool) -> Style:
 
 def choose_cover(colour: np.ndarray, style: Style, floors: int, area: float, old: bool) -> tuple[Cover, bool]:
     """The material of a roof and whether it slopes, from the colour the orthophoto shows."""
-    red, green, blue = (float(channel) for channel in colour)
+    red, green, blue = (float(channel) for channel in sunlight.through_air(colour))
     warm, reddish = red - blue, red - green
     if style == Style.INDUSTRIAL:
         return (Cover.METAL, area > 150)
@@ -167,12 +182,26 @@ def choose_cover(colour: np.ndarray, style: Style, floors: int, area: float, old
     return Cover.TERRACE, False
 
 
+def measured_cover(colour: np.ndarray, style: Style, area: float, sloping: bool) -> Cover:
+    """The material of a roof whose shape is known."""
+    red, green, blue = (float(channel) for channel in sunlight.through_air(colour))
+    if sloping:
+        if red - blue >= 8:
+            return Cover.TILES
+        # Old tiles are grey too, but nobody has laid a new roof of white ones.
+        large = style == Style.INDUSTRIAL or area > 250
+        return Cover.METAL if large else Cover.TERRACE if min(red, green, blue) > 165 else Cover.TILES
+    if style == Style.INDUSTRIAL and area > 150:
+        return Cover.METAL
+    return Cover.CLAY_TERRACE if red - green > 26 else Cover.TERRACE
+
+
 class Photo:
     """The orthophoto of a tile, to look up colours."""
 
     def __init__(self, tile: tuple[int, int]) -> None:
         self.box = tile_box(*tile)
-        with Image.open(RAW / "ortho" / f"{tile[0]}_{tile[1]}.jpg") as image:
+        with Image.open(sunlight.picture(tile)) as image:
             self.pixels = np.asarray(image.convert("RGB"))
         self.scale = self.pixels.shape[0] / TILE
 
@@ -203,6 +232,99 @@ def _seed(text: str) -> int:
     return value
 
 
+# The third coverage was flown in 2024: what was built later is not in it.
+FLOWN = 2024
+
+
+def _level_blocks(standing: list[planes.Plane], tiled: Callable[[shapely.Polygon], bool]) -> None:
+    """Flattens the false slopes on top of blocks: aerials, parapets, machines and stepped terraces.
+
+    `tiled` says whether a piece of roof has the colour of tiles in the photo.
+    """
+    for plane in standing:
+        if not plane.is_flat and plane.overshoot > (1 if plane.polygon.area < 40 else 2):
+            plane.flatten()
+    high = [plane for plane in standing if float(np.median(plane.samples.z)) > 10]
+    area = sum(plane.polygon.area for plane in high)
+    sloping = [plane for plane in high if not plane.is_flat]
+    mostly_flat = sum(plane.polygon.area for plane in sloping) < 0.4 * area
+    for plane in sloping:
+        size = plane.polygon.area
+        small = size < 14 and plane.slope > 0.3
+        # The mean width of a strip is about twice its area over its perimeter.
+        narrow = 2 * size / plane.polygon.length < 5
+        if small or (mostly_flat and size < 60) or (narrow and not tiled(plane.polygon)):
+            plane.flatten()
+
+
+def surveyed(
+    polygon: shapely.Polygon, index: int, owner: Building, floors: int, ground: float, heights: Heights, photo: Photo
+) -> list[Volume] | None:
+    """The volumes of a footprint with the roof the LiDAR measured, or None if it did not see enough of it.
+
+    An empty list is an answer too: a footprint where there is nothing but ground is a courtyard or a building that
+    is no longer there.
+    """
+    if not heights.survey.covers(polygon.bounds):
+        return None
+    points, share = planes.sample(polygon, heights.survey)
+    if len(points.x) < 6 or share < 0.3:
+        return None
+    x0, y0, *_ = polygon.bounds
+    points.x -= x0
+    points.y -= y0
+    points.z -= ground
+    found = planes.read(affinity.translate(polygon, -x0, -y0), points)
+    standing = [p for p in found if not p.is_ground and 1.7 < float(np.median(p.samples.z)) < 130]
+    if not standing:
+        return None if owner.year >= FLOWN else []
+
+    def tiled(piece: shapely.Polygon) -> bool:
+        red, _, blue = sunlight.through_air(photo.roof(affinity.translate(piece, x0, y0)))
+        return float(red) - float(blue) >= 12
+
+    _level_blocks(standing, tiled)
+    old = OLD_TOWN.contains(polygon.centroid)
+    volumes = []
+    for group in planes.groups(standing):
+        outline = planes.outline(group)
+        if outline.area < 1.5:
+            continue
+        flat = group[0].is_flat
+        level = float(np.average([p.c for p in group], weights=[p.polygon.area for p in group]))
+        eaves = level if flat else max(min(p.eaves for p in group), 1.5)
+        roof = None if flat else planes.mesh(outline, group, eaves)
+        # Moving a footprint rounds its corners: what was a very narrow neck may now cross itself.
+        moved = affinity.translate(outline, x0, y0)
+        if not moved.is_valid:
+            continue
+        if roof is not None:
+            roof.points[:, :2] += (x0, y0)
+        middle = level if flat else float(np.median(np.concatenate([p.samples.z for p in group])))
+        count = storeys(floors, middle, owner.use)
+        style = choose_style(owner, count, polygon.area, old)
+        colour = photo.roof(moved)
+        corners = np.asarray(moved.exterior.coords)
+        lowest = float(heights.terrain.sample(corners[:, 0], corners[:, 1]).min())
+        volumes.append(
+            Volume(
+                polygon=moved,
+                owner=index,
+                ground=ground,
+                base=min(lowest, ground) - 0.4,
+                top=ground + eaves,
+                floors=count,
+                style=style,
+                cover=measured_cover(colour, style, outline.area, not flat),
+                tint=(int(colour[0]), int(colour[1]), int(colour[2])),
+                seed=_seed(owner.ref) & 0xFF,
+                pitched=not flat,
+                roof=roof,
+            )
+        )
+    return volumes
+
+
 def _from_part(
     part: Part,
     index: int,
@@ -217,8 +339,13 @@ def _from_part(
     for rings in part.polygons:
         pieces = clean(rings)
         if taken is not None:
-            pieces = [p for piece in pieces for p in polygons(piece.difference(taken)) if p.buffer(-0.4).area > 2]
+            left = (p for piece in pieces for p in polygons(piece.difference(taken)))
+            pieces = [planes.solid(p) for p in left if p.buffer(-0.4).area > 2]
         for polygon in pieces:
+            measured = surveyed(polygon, index, owner, part.floors, ground, heights, photo)
+            if measured is not None:
+                volumes.extend(measured)
+                continue
             old = OLD_TOWN.contains(polygon.centroid)
             style = choose_style(owner, part.floors, polygon.area, old)
             height = choose_height(part.floors, measure(polygon, heights), owner.use)
@@ -354,27 +481,51 @@ def drop_buried(volumes: list[Volume]) -> list[Volume]:
 # --- Neighbours and roofs -----------------------------------------------------------------------------------
 
 
+def _covered(
+    volumes: list[Volume], tree: shapely.STRtree, index: int, ring: shapely.LinearRing, spots: Spots
+) -> np.ndarray:
+    """How high each wall of a ring is covered by other volumes, in the spot of its length where it is least."""
+    points = np.asarray(ring.coords)
+    start = points[:-1]
+    along = points[1:] - start
+    length = np.maximum(np.hypot(along[:, 0], along[:, 1]), 1e-6)
+    outward = np.column_stack([along[:, 1], -along[:, 0]]) / length[:, None] * 0.3
+    covered = np.full(len(start), np.inf)
+    for share in spots(length):
+        probes = shapely.points(start + along * share[:, None] + outward)
+        heights = np.zeros(len(start))
+        for probe, other in zip(*tree.query(probes, predicate="within"), strict=True):
+            if other != index and not volumes[other].floating:
+                heights[probe] = max(heights[probe], volumes[other].top)
+        covered = np.minimum(covered, heights)
+    return covered
+
+
 def hide_party_walls(volumes: list[Volume], targets: list[int]) -> None:
     """Finds how high each wall is covered by the volume next to it, so that it is never drawn."""
     tree = shapely.STRtree([v.polygon for v in volumes])
+
+    def spots(length: np.ndarray) -> list[np.ndarray]:
+        return [np.full(len(length), share) for share in (0.12, 0.5, 0.88)]
+
     for index in targets:
-        volume = volumes[index]
-        volume.hidden = []
-        for ring in (volume.polygon.exterior, *volume.polygon.interiors):
-            points = np.asarray(ring.coords)
-            start, end = points[:-1], points[1:]
-            along = end - start
-            length = np.maximum(np.hypot(along[:, 0], along[:, 1]), 1e-6)
-            outward = np.column_stack([along[:, 1], -along[:, 0]]) / length[:, None] * 0.3
-            covered = np.full(len(start), np.inf)
-            for share in (0.12, 0.5, 0.88):
-                probes = shapely.points(start + along * share + outward)
-                heights = np.zeros(len(start))
-                for probe, other in zip(*tree.query(probes, predicate="within"), strict=True):
-                    if other != index and not volumes[other].floating:
-                        heights[probe] = max(heights[probe], volumes[other].top)
-                covered = np.minimum(covered, heights)
-            volume.hidden.append(covered)
+        polygon = volumes[index].polygon
+        rings = (polygon.exterior, *polygon.interiors)
+        volumes[index].hidden = [_covered(volumes, tree, index, ring, spots) for ring in rings]
+
+
+def show_corners(volumes: list[Volume], targets: list[int]) -> None:
+    """Draws the walls that stick out at one end from behind the volume that covers the rest of them."""
+    tree = shapely.STRtree([v.polygon for v in volumes])
+
+    def spots(length: np.ndarray) -> list[np.ndarray]:
+        corner = np.minimum(CORNER / length, 0.12)
+        return [corner, 1 - corner]
+
+    for index in targets:
+        polygon = volumes[index].polygon
+        for hidden, ring in zip(volumes[index].hidden, (polygon.exterior, *polygon.interiors), strict=True):
+            np.minimum(hidden, _covered(volumes, tree, index, ring, spots), out=hidden)
 
 
 def _flat_shape(volume: Volume, apex: str) -> roofs.Roof:
@@ -429,7 +580,7 @@ def _gable_ends(volume: Volume) -> list[np.ndarray]:
 
 def raise_roof(volume: Volume) -> None:
     """Gives a volume its sloping roof, keeping the height that was measured at the middle of the slopes."""
-    if not volume.pitched:
+    if not volume.pitched or volume.roof is not None:
         return
     try:
         if volume.shape in ("pyramidal", "skillion", "dome", "onion", "cone"):
@@ -504,6 +655,7 @@ def _roofs_job(tile: tuple[int, int]) -> list[Volume]:
     hide_party_walls(subset, targets)
     for position in targets:
         raise_roof(subset[position])
+    show_corners(subset, targets)
     return [subset[position] for position in targets]
 
 

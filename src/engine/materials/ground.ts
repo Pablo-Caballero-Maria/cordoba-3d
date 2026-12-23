@@ -13,6 +13,9 @@ export interface GroundUniforms extends Record<string, IUniform> {
   uOverview: IUniform<Texture | null>;
   /** x, z, width and depth of the overview. */
   uCity: IUniform<Vector4>;
+  /** The photo of the hills around Medina Azahara, which the overview doesn't reach: x, z, side and whether it is there. */
+  uAround: IUniform<Texture | null>;
+  uAroundBox: IUniform<Vector4>;
   uWindowMap: IUniform<Texture | null>;
   uWindowStuff: IUniform<Texture | null>;
   /** x, z and side of the sharp picture, and whether there is one. */
@@ -22,19 +25,30 @@ export interface GroundUniforms extends Record<string, IUniform> {
 export const createGroundUniforms = (city: Vector4): GroundUniforms => ({
   uOverview: { value: null },
   uCity: { value: city },
+  uAround: { value: null },
+  uAroundBox: { value: new Vector4(0, 0, 1, 0) },
   uWindowMap: { value: null },
   uWindowStuff: { value: null },
   uWindow: { value: new Vector4(0, 0, 1, 0) },
 });
 
+/** Grass that the photo caught under a tree is bluish: this is how it looks in the sun, and as bright. */
+export const SUNLIT = /* glsl */ `
+vec3 sunlit(vec3 grass) {
+  vec3 warm = vec3(max(grass.r, grass.g * 0.78), grass.g, min(grass.b, grass.g * 0.42));
+  return warm * (dot(grass, vec3(0.3, 0.59, 0.11)) + 0.012) / dot(warm, vec3(0.3, 0.59, 0.11));
+}
+`;
+
 const FRAGMENT_HEAD = /* glsl */ `
-uniform sampler2D uOverview, uTileMap, uWindowMap, uWindowStuff;
-uniform vec4 uCity, uTileBox, uWindow;
+uniform sampler2D uOverview, uAround, uTileMap, uWindowMap, uWindowStuff;
+uniform vec4 uCity, uAroundBox, uTileBox, uWindow;
 uniform float uWet, uPhoto, uNight, uTime;
 varying vec3 vPlace;
 ${NOISE}
 ${LAMPLIGHT}
 ${STUFF}
+${SUNLIT}
 const int GROUNDS[8] = int[](${["earth", "asphalt", "slabs", "setts", "grass", "pebbles", "gravel", "paving"]
   .map((name) => layer(name as Parameters<typeof layer>[0]))
   .join(", ")});
@@ -44,7 +58,9 @@ const COLOUR = /* glsl */ `
   vec2 spot = vPlace.xz;
   vec2 far_ = (spot - uCity.xy) / uCity.zw;
   bool inCity = far_.x > 0.0 && far_.y > 0.0 && far_.x < 1.0 && far_.y < 1.0;
-  vec3 ground = inCity ? texture2D(uOverview, far_).rgb : vec3(0.36, 0.33, 0.22);
+  vec3 ground = vec3(0.36, 0.33, 0.22);
+  if (inCity) ground = texture2D(uOverview, far_).rgb;
+  else if (uAroundBox.w > 0.5) ground = texture2D(uAround, (spot - uAroundBox.xy) / uAroundBox.z).rgb;
   vec3 near_ = texture2D(uTileMap, (spot - uTileBox.xy) / uTileBox.z).rgb;
   ground = mix(ground, near_, uTileBox.w);
   vec2 q = (spot - uWindow.xy) / uWindow.z;
@@ -55,7 +71,7 @@ const COLOUR = /* glsl */ `
   if (uPhoto < 0.5) {
     float light = dot(ground, vec3(0.3, 0.59, 0.11));
     vec3 earth = mix(vec3(0.23, 0.2, 0.13), vec3(0.15, 0.19, 0.075), smoothstep(-0.012, 0.012, ground.g - ground.r));
-    ground = mix(earth * (0.72 + light * 3.0), ground, smoothstep(0.035, 0.12, light));
+    ground = mix(earth * (0.72 + light * 3.0), ground, smoothstep(0.004, 0.03, light));
   }
   // The substance: grain that only shows up close, and relief.
   float pixel = max(length(dFdx(spot)), length(dFdy(spot)));
@@ -66,6 +82,7 @@ const COLOUR = /* glsl */ `
   #ifdef RICH
   vec3 code = texture2D(uWindowStuff, clamp(q, 0.0, 1.0)).rgb * step(0.02, min(rim.x, rim.y)) * uWindow.w;
   int kind = int(step(0.5, code.r) + 2.0 * step(0.5, code.g) + 4.0 * step(0.5, code.b));
+  if (uPhoto < 0.5) ground = mix(ground, sunlit(ground), kind == 4 ? 1.0 : kind == 0 ? plants : 0.0);
   if (kind == 0 && plants > 0.5) kind = 4;
   if (pixel < 0.6 && uPhoto < 0.5) {
     // Every few metres the material is taken from another place, or its repetition shows on wide ground.

@@ -8,16 +8,20 @@ import { Color, Group, Matrix4, Quaternion, Vector3, type MeshStandardMaterial }
 import { TILE_SIZE, UNIT } from "@/lib/world/constants";
 import { FRONT } from "@/lib/world/fronts";
 import { Bay, bayKind, holeOf, luck, PARAPET, wallSeed, type Wall } from "@/lib/world/openings";
+import { Path } from "@/lib/world/path";
 import { Cover, Face, Material, Style, Trait } from "@/lib/world/styles";
 import { LOOK } from "@/lib/world/tile";
 import { Flock } from "../flock";
 import type { SharedUniforms } from "../materials/shared";
+import type { Hideable } from "../occlusion";
 import { distanceToTile, type TileView, type World } from "../world";
 import { Boards, type Board } from "./boards";
 import * as pieces from "./pieces";
 import { paintNumber, paintSign, paintStreet } from "./signs";
 
 const UP = new Vector3(0, 1, 0);
+/** Metres of the squares its pieces are drawn by. */
+const SIDE = 60;
 
 /** A wall of a tile, with its own axes: along it, up and out. */
 interface Front extends Wall {
@@ -29,10 +33,11 @@ interface Front extends Wall {
   z: number;
   dx: number;
   dz: number;
-  turn: number;
   /** Height where it starts to be seen, over a neighbour. */
   low: number;
   cover: number;
+  /** The line it follows if it is curved, in metres from its tile's corner. */
+  path?: Path;
 }
 
 export class Fronts {
@@ -56,17 +61,23 @@ export class Fronts {
     /** Metres around the player. */
     private readonly reach: number,
   ) {
+    // The rooms below are for 85 metres.
+    const room = Math.max((reach / 85) ** 2, 1);
     this.flocks = Object.fromEntries(
       Object.entries(COPIES).map(([name, [make, most, cast]]) => [
         name,
-        new Flock(make(), kit, most, { cast }),
+        new Flock(make(), kit, Math.ceil(most * room), { cast, side: SIDE }),
       ]),
     ) as Record<keyof typeof COPIES, Flock>;
     this.signs = new Boards({ width: 512, height: 64, cols: 2, rows: 32 }, shared, 0.8);
     this.numbers = new Boards({ width: 128, height: 96, cols: 8, rows: 10 }, shared, 0);
     this.plates = new Boards({ width: 384, height: 160, cols: 4, rows: 6 }, shared, 0);
-    this.group.add(...Object.values(this.flocks).map(({ mesh }) => mesh));
-    this.group.add(this.signs.flock.mesh, this.numbers.flock.mesh, this.plates.flock.mesh);
+    this.group.add(...Object.values(this.flocks).map(({ group }) => group));
+    this.group.add(this.signs.flock.group, this.numbers.flock.group, this.plates.flock.group);
+  }
+
+  get hideables(): Hideable[] {
+    return Object.values(this.flocks).flatMap((flock) => flock.hideables);
   }
 
   refresh(): void {
@@ -103,20 +114,32 @@ export class Fronts {
     colour?: Color,
     out = 0,
   ): void {
+    const { path } = front;
+    const foot = path?.at(along + front.length / 2);
+    const [dx, dz] = foot ? [foot.dx, foot.dz] : [front.dx, front.dz];
+    const x = foot ? foot.x + front.view.col * TILE_SIZE : front.x + dx * along;
+    const z = foot ? foot.z + front.view.row * TILE_SIZE : front.z + dz * along;
     this.matrix.compose(
-      this.spot.set(
-        front.x + front.dx * along - front.dz * out,
-        front.y + up,
-        front.z + front.dz * along + front.dx * out,
-      ),
-      this.spin.setFromAxisAngle(UP, front.turn),
+      this.spot.set(x - dz * out, front.y + up, z + dx * out),
+      this.spin.setFromAxisAngle(UP, Math.atan2(-dz, dx)),
       this.size.set(...scale),
     );
     this.flocks[name].add(this.matrix, colour);
   }
 
+  /** A moulding along the whole wall, in as many stretches as it has. */
+  private run(name: keyof typeof COPIES, front: Front, up: number, extra: number, colour: Color): void {
+    const marks = front.path?.before ?? [0, front.length];
+    for (let i = 1; i < marks.length; i++) {
+      const span = marks[i] - marks[i - 1];
+      const middle = (marks[i] + marks[i - 1]) / 2 - front.length / 2;
+      this.hang(name, front, middle, up, [span + extra, 1, 1], colour);
+    }
+  }
+
   private dress(view: TileView, focus: Vector3): void {
-    const { frontPlan, frontLevel, frontHead, frontOwner, doorHead, signHead } = view.data.fronts;
+    const { frontPlan, frontLevel, frontHead, frontOwner, doorHead, signHead, bendPlan, bendStart } =
+      view.data.fronts;
     const [ox, oz] = [view.col * TILE_SIZE, view.row * TILE_SIZE];
     const doors = new Map<number, Set<number>>();
     const shops = new Map<number, Set<number>>();
@@ -127,7 +150,11 @@ export class Fronts {
     for (let i = 0; i < frontOwner.length; i++) {
       const [ax, az, bx, bz] = [0, 1, 2, 3].map((k) => frontPlan[i * 4 + k] * UNIT);
       const [x, z] = [(ax + bx) / 2 + ox, (az + bz) / 2 + oz];
-      const length = Math.hypot(bx - ax, bz - az);
+      const corners: [number, number][] = [];
+      for (let at = bendStart[i]; at < bendStart[i + 1]; at++)
+        corners.push([bendPlan[at * 2] * UNIT, bendPlan[at * 2 + 1] * UNIT]);
+      const path = corners.length ? new Path(corners) : undefined;
+      const length = path?.length ?? Math.hypot(bx - ax, bz - az);
       if (Math.hypot(x - focus.x, z - focus.z) - length / 2 > this.reach) continue;
       const [bottom, top, ground] = [0, 1, 2].map((k) => frontLevel[i * FRONT.level + k] * UNIT);
       const [style, seed, floors, cover, bays] = frontHead.subarray(
@@ -146,7 +173,6 @@ export class Fronts {
           z,
           dx: (bx - ax) / length,
           dz: (bz - az) / length,
-          turn: Math.atan2(-(bz - az), bx - ax),
           low: bottom - ground,
           cover,
           length,
@@ -157,6 +183,7 @@ export class Fronts {
           seed: wallSeed(seed, owner, Math.round(length / UNIT)),
           face: Face.Street,
           bays,
+          path,
         },
         doors.get(i),
         shops.get(i),
@@ -188,9 +215,9 @@ export class Fronts {
           this.colour.setRGB(0.5, 0.27, 0.15).multiplyScalar(0.8 + 0.4 * luck(front.seed, m, 0, 9)),
         );
     } else if (height > 4.1) {
-      this.hang("coping", front, 0, height, [length + 0.1, 1, 1], tone(4));
+      this.run("coping", front, height, 0.1, tone(4));
       if (front.style === Style.Plaster || (old && chance(20) < 0.5))
-        this.hang("cornice", front, 0, body, [length + 0.12, 1, 1], tone(4));
+        this.run("cornice", front, body, 0.12, tone(4));
     }
     if (length > 5 && chance(21) < 0.6)
       this.hang("pipe", front, length / 2 - 0.12, low, [1, height - low - 0.15, 1], tone(0, 0.8));

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import shapely
 from scipy import ndimage
 
+from . import lidar
 from .config import DETAIL, LANDSCAPE, RAW, Box
 
 
@@ -82,35 +83,79 @@ class Heights:
     buildings: Grid
     vegetation: Grid
     landscape: Grid
+    # The half-metre survey, where there is one.
+    survey: lidar.Survey = field(default_factory=lidar.Survey)
 
 
-def carve(terrain: Grid, river: shapely.Geometry) -> tuple[Grid, Grid]:
-    """Digs the river bed and returns the new terrain and the level of the water.
+FINE = 2.5
 
-    The IGN's terrain is flat on the water and keeps the bridges as if they were dams. The level is the
-    lowest ground of the surroundings, smoothed along the river; the bed goes down from the banks.
+
+def sharpen(terrain: Grid, survey: lidar.Survey) -> Grid:
+    """The terrain with the detail of the fine survey: banks, ramps and slopes the national model smooths away.
+
+    Where the laser did not reach the ground, under the buildings, the correction of the surroundings is spread.
+    """
+    times = round(terrain.cell / FINE)
+    rows, cols = (side * times for side in terrain.values.shape)
+    fine = Grid(np.empty((rows, cols), dtype=np.float32), terrain.box, FINE)
+    x, y = fine.centres()
+    col = (x - terrain.box.x0) / terrain.cell - 0.5
+    row = (terrain.box.y1 - y) / terrain.cell - 0.5
+    base = ndimage.map_coordinates(terrain.values, np.meshgrid(row, col, indexing="ij"), order=1, mode="nearest")
+    change = np.full((rows, cols), np.nan, dtype=np.float32)
+    block = round(FINE / lidar.CELL)
+    side = lidar.CELLS // block
+    for (west, south), layers in survey.squares.items():
+        ground = np.asarray(layers[1]).reshape(side, block, side, block).transpose(0, 2, 1, 3).reshape(side, side, -1)
+        seen = np.isfinite(ground).sum(axis=2)
+        mean = np.where(seen > 3, np.nansum(ground, axis=2) / np.maximum(seen, 1), np.nan)
+        left = round((west * lidar.SIDE - terrain.box.x0) / FINE)
+        top = round((terrain.box.y1 - (south + 1) * lidar.SIDE) / FINE)
+        r0, r1, c0, c1 = max(top, 0), min(top + side, rows), max(left, 0), min(left + side, cols)
+        if r0 < r1 and c0 < c1:
+            change[r0:r1, c0:c1] = mean[r0 - top : r1 - top, c0 - left : c1 - left] - base[r0:r1, c0:c1]
+    # So far apart, one of the two is looking at something else: a bridge, a pit or a building site.
+    known = np.isfinite(change) & (np.abs(change) < 8)
+    if not known.any():
+        return terrain
+    spread = masked_smooth(np.where(known, change, 0), known, 3)
+    fine.values = (base + np.where(known, change, spread)).astype(np.float32)
+    return fine
+
+
+def water_level(terrain: Grid, river: shapely.Geometry) -> Grid:
+    """The level of the river: the lowest ground of the surroundings, smoothed along it.
+
+    The IGN's terrain is flat on the water and keeps the bridges as if they were dams.
     """
     wet = terrain.mask(river)
     low = np.where(wet, terrain.values, 1e4)
     low = ndimage.minimum_filter(low, size=9)
     level = masked_smooth(low, wet & (low < 1e3), 8)
+    return Grid(level.astype(np.float32), terrain.box, terrain.cell)
+
+
+def dig(terrain: Grid, water: Grid, river: shapely.Geometry) -> Grid:
+    """Digs the river bed, which goes down from the banks."""
+    wet = terrain.mask(river)
+    x, y = terrain.centres()
+    gx, gy = np.meshgrid(x, y)
+    level = water.sample(gx.ravel(), gy.ravel()).reshape(wet.shape)
     depth = np.minimum(ndimage.distance_transform_edt(wet) * terrain.cell * 0.35, 3.0)
     ground = np.where(wet, level - 0.4 - depth, terrain.values)
-    bank = ndimage.binary_dilation(wet, iterations=2) & ~wet
+    bank = ndimage.binary_dilation(wet, iterations=max(round(10 / terrain.cell), 1)) & ~wet
     ground = np.where(bank, np.maximum(ground, level + 0.5), ground)
-    return (
-        Grid(ground.astype(np.float32), terrain.box, terrain.cell),
-        Grid(level.astype(np.float32), terrain.box, terrain.cell),
-    )
+    return Grid(ground.astype(np.float32), terrain.box, terrain.cell)
 
 
 def load(river: shapely.Geometry) -> Heights:
-    terrain = Grid.load("terrain", DETAIL, 5.0)
-    ground, water = carve(terrain, river)
+    terrain, survey = Grid.load("terrain", DETAIL, 5.0), lidar.load()
+    water = water_level(terrain, river)
     return Heights(
-        terrain=ground,
+        terrain=dig(sharpen(terrain, survey), water, river),
         water=water,
         buildings=Grid.load("buildings", DETAIL, 2.5),
         vegetation=Grid.load("vegetation", DETAIL, 2.5),
         landscape=Grid.load("landscape", LANDSCAPE, 25.0),
+        survey=survey,
     )

@@ -130,7 +130,7 @@ void main() {
   // In a white city what fills the shade is not the blue of the sky but the light of the walls in front.
   if (uBake > 0.5) {
     float grey = dot(sky, vec3(0.3, 0.55, 0.15));
-    sky = mix(sky, grey * vec3(1.08, 1.0, 0.9), d.y < 0.0 ? 0.95 : 0.72);
+    sky = mix(sky, grey * vec3(1.08, 1.0, 0.9), d.y < 0.0 ? 0.95 : 0.9);
   }
   gl_FragColor = vec4(sky, 1.0);
   #include <tonemapping_fragment>
@@ -178,7 +178,8 @@ export class Sky {
         void main() {
           vDirection = position;
           vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
-          gl_Position = p;
+          // As far as anything can be, or the surface of the river would cut the dome in the mirror.
+          gl_Position = vec4(p.xy, 0.0, p.w);
         }`,
       fragmentShader: SKY_FRAGMENT,
     });
@@ -232,7 +233,7 @@ export class Sky {
     const ambient = lerp(a.ambient, b.ambient, share);
     this.scene.environmentIntensity = ambient * (1 - grey * 0.22) * 1.35;
     // What the ground bounces back into the shade, warm in these streets.
-    this.ambient.color.copy(horizon).lerp(sunColour, 0.4);
+    this.ambient.color.copy(horizon).lerp(sunColour, 0.7);
     this.ambient.groundColor.set(0xd9b98c);
     this.ambient.intensity = ambient * 0.6 * (1 - gloom) + this.lightning;
     this.lightning *= 0.8;
