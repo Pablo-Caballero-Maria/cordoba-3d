@@ -53,3 +53,7 @@ addopts = "-q"
 [tool.coverage.run]
 source = ["cordoba_pipeline"]
 omit = ["*/download.py", "*/cli.py"]
+
+[tool.ty.analysis]
+# Only who reads the photographs of the façades installs the `vision` group.
+allowed-unresolved-imports = ["torch.**", "transformers.**"]
