@@ -32,7 +32,7 @@
     "@serwist/turbopack": "9.5.15",
     "@tanstack/react-query": "5.108.4",
     "@vercel/analytics": "2.0.1",
-    "@vercel/functions": "3.10.6",
+    "@vercel/functions": "4.0.5",
     "@vercel/speed-insights": "2.1.0",
     "better-auth": "1.7.27",
     "comlink": "4.4.2",
