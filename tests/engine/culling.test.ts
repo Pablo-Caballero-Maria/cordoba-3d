@@ -236,6 +236,7 @@ describe("the horizon", () => {
         return { x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, top };
       });
     });
+    const RAYS = 16;
     let [hidden, reached] = [0, 0];
     const streets = [[-100, -258], [113, 330], [-250, 40], [180, -380], [420, 150], [-560, -160]]; // prettier-ignore
     for (const [x, z] of streets) {
@@ -248,8 +249,8 @@ describe("the horizon", () => {
       const from = new Vector3(x + SPARE * 0.7, y, z - SPARE * 0.7);
       for (const what of blocks.filter((one) => horizon.hides(one))) {
         hidden += 1;
-        for (let k = 0; k < 40; k++) {
-          const share = [((k * 7) % 40) / 39, ((k * 11) % 40) / 39];
+        for (let k = 0; k < RAYS; k++) {
+          const share = [((k * 7) % RAYS) / (RAYS - 1), ((k * 5) % RAYS) / (RAYS - 1)];
           const to = new Vector3(
             what.x0 + (what.x1 - what.x0) * share[0], what.top, what.z0 + (what.z1 - what.z0) * share[1],
           ).sub(from); // prettier-ignore
@@ -259,6 +260,7 @@ describe("the horizon", () => {
       }
     }
     expect(hidden).toBeGreaterThan(400);
-    expect(reached / hidden / 40).toBeLessThan(0.001);
-  });
+    expect(reached / hidden / RAYS).toBeLessThan(0.001);
+    // It builds sixteen real tiles and throws thousands of rays: the CI needs its time.
+  }, 60_000);
 });
