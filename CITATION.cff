@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "Si usas este software, cítalo con estos metadatos."
+type: software
+title: "Córdoba 3D: la ciudad de Córdoba como un videojuego en el navegador"
+abstract: "Mapa 3D interactivo de Córdoba (España) que se recorre a pie, en coche o con un dron, reconstruido con datos abiertos del Catastro, el IGN, OpenStreetMap, el Ayuntamiento, AUCORSA y Wikimedia. Un pipeline en Python convierte las fuentes en teselas binarias; una aplicación Next.js las dibuja con three.js."
+authors:
+  - family-names: "Caballero María"
+    given-names: "Pablo"
+version: 1.0.0
+date-released: 2026-12-23
+license: MIT
+repository-code: "https://github.com/Pablo-Caballero-Maria/cordoba-3d"
+keywords:
+  - "Córdoba"
+  - "ciudad 3D"
+  - "datos abiertos"
+  - "Catastro"
+  - "OpenStreetMap"
+  - "LiDAR"
+  - "three.js"
+  - "Next.js"

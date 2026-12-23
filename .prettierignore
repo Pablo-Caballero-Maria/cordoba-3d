@@ -1,0 +1,11 @@
+.next
+node_modules
+package-lock.json
+public
+pipeline
+coverage
+playwright-report
+test-results
+next-env.d.ts
+AGENTS.md
+stack-web_READ_ONLY.txt

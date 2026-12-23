@@ -1,0 +1,76 @@
+/*
+ * Tailwind CSS v4, compiled by @tailwindcss/turbopack (next.config.ts). Only its configuration lives here:
+ * the theme (colours, fonts, animations), the dark theme's colours and the dark variant.
+ *
+ * The colours are Córdoba's: whitewash and ochre plinths, the red of the Mezquita's voussoirs, the green
+ * of the patios. Light by default; dark when the player picks it (<html data-theme="dark">).
+ */
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme static {
+  --color-bg: #f6f1e6;
+  --color-surface: #fffdf8;
+  --color-surface-2: #efe7d6;
+  --color-ink: #2a211a;
+  --color-muted: #75675a;
+  --color-line: #e0d5c0;
+  --color-brand: #a8322a;
+  --color-brand-strong: #862118;
+  --color-brand-soft: #f7dfd6;
+  --color-on-brand: #fffaf2;
+  --color-ochre: #c98a1b;
+  --color-ochre-soft: #f8e8c4;
+  --color-patio: #3f7145;
+  --color-patio-soft: #dcebd6;
+  --color-river: #2f7190;
+
+  --font-sans: var(--font-alegreya-sans), system-ui, sans-serif;
+  --font-display: var(--font-alegreya), Georgia, serif;
+
+  --spacing-safe-top: max(0.75rem, env(safe-area-inset-top));
+  --spacing-safe-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  --spacing-safe-left: max(0.75rem, env(safe-area-inset-left));
+  --spacing-safe-right: max(0.75rem, env(safe-area-inset-right));
+
+  --shadow-panel: 0 1px 2px rgb(42 33 26 / 0.12), 0 12px 32px -12px rgb(42 33 26 / 0.45);
+
+  --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-rise: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+}
+
+@layer theme {
+  [data-theme="dark"] {
+    --color-bg: #16110d;
+    --color-surface: #211a14;
+    --color-surface-2: #30261d;
+    --color-ink: #f4ead9;
+    --color-muted: #b3a18c;
+    --color-line: #43362a;
+    --color-brand: #e2705d;
+    --color-brand-strong: #f09a86;
+    --color-brand-soft: #4a221b;
+    --color-on-brand: #21100b;
+    --color-ochre: #e8b04a;
+    --color-ochre-soft: #45340f;
+    --color-patio: #8dbf86;
+    --color-patio-soft: #24391f;
+    --color-river: #7db8d3;
+  }
+}

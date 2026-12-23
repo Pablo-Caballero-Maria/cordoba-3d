@@ -1,0 +1,23 @@
+name: "Error en el mapa"
+description: "Un edificio, una calle, un monumento o un lugar que no es como en la realidad."
+title: "[Mapa] "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Si falta o está mal una calle, un parque o un monumento, lo mejor es corregirlo en [OpenStreetMap](https://www.openstreetmap.org): así lo aprovecha todo el mundo, y aquí llegará la próxima vez que se reconstruya la ciudad.
+  - type: input
+    id: enlace
+    attributes:
+      label: "Enlace a la vista"
+      description: "En el juego, el botón «Compartir esta vista» lo copia."
+      placeholder: "https://…/#v=…"
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: "Qué está mal y cómo es en realidad"
+    validations:
+      required: true

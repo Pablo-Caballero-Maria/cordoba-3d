@@ -1,0 +1,232 @@
+/**
+ * Builds the meshes drawn with the buildings' material (src/engine/materials/facade.ts), which paints
+ * windows, bricks and roof tiles from a few numbers per vertex instead of textures.
+ *
+ * Positions are whole units of 5 cm from the tile's corner, so a vertex takes 28 bytes.
+ */
+import { UNIT } from "./constants";
+import { Style } from "./styles";
+
+export interface MeshArrays {
+  /** x, y, z and a spare number. */
+  position: Int16Array;
+  normal: Int8Array;
+  /** On walls: metres along, metres above the ground, height and length of the wall (units of 5 cm). */
+  facade: Int16Array;
+  /** Style, seed, floors and part (0 wall, 1 roof). */
+  look: Uint8Array;
+  /** Colour of the roof and its material. */
+  tint: Uint8Array;
+  index: Uint32Array;
+}
+
+export type Look = readonly [style: number, seed: number, floors: number];
+export type Tint = readonly [red: number, green: number, blue: number, cover: number];
+type Point = readonly [x: number, y: number, z: number];
+
+const NO_TINT: Tint = [200, 195, 185, 0];
+
+export class MeshBuilder {
+  private vertices = 0;
+  private indices = 0;
+  private position = new Int16Array(4096);
+  private normal = new Int8Array(4096);
+  private facade = new Int16Array(4096);
+  private look = new Uint8Array(4096);
+  private tint = new Uint8Array(4096);
+  private index = new Uint32Array(4096);
+
+  get isEmpty(): boolean {
+    return this.indices === 0;
+  }
+
+  private reserve(vertices: number, indices: number): void {
+    const needed = (this.vertices + vertices) * 4;
+    if (needed > this.position.length) {
+      const size = Math.max(needed, this.position.length * 2);
+      const grow = <T extends Int16Array | Int8Array | Uint8Array>(old: T): T => {
+        const bigger = new (old.constructor as new (length: number) => T)(size);
+        bigger.set(old);
+        return bigger;
+      };
+      this.position = grow(this.position);
+      this.normal = grow(this.normal);
+      this.facade = grow(this.facade);
+      this.look = grow(this.look);
+      this.tint = grow(this.tint);
+    }
+    if (this.indices + indices > this.index.length) {
+      const bigger = new Uint32Array(Math.max(this.indices + indices, this.index.length * 2));
+      bigger.set(this.index);
+      this.index = bigger;
+    }
+  }
+
+  /** Adds a vertex; everything in units of 5 cm except the normal (-1 to 1). */
+  private vertex(
+    point: Point,
+    normal: Point,
+    facade: readonly number[],
+    look: Look,
+    part: number,
+    tint: Tint,
+  ): void {
+    const at = this.vertices * 4;
+    this.position.set(point, at);
+    this.normal[at] = Math.round(normal[0] * 127);
+    this.normal[at + 1] = Math.round(normal[1] * 127);
+    this.normal[at + 2] = Math.round(normal[2] * 127);
+    for (let i = 0; i < 4; i++)
+      this.facade[at + i] = Math.max(-32768, Math.min(32767, Math.round(facade[i])));
+    this.look.set(look, at);
+    this.look[at + 3] = part;
+    this.tint.set(tint, at);
+    this.vertices += 1;
+  }
+
+  /** A vertical wall from a to b (seen from outside, a is on the left), in units. */
+  wall(
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    bottom: number,
+    top: number,
+    ground: number,
+    look: Look,
+    tint: Tint = NO_TINT,
+  ): void {
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length < 0.5 || top <= bottom) return;
+    this.reserve(4, 6);
+    const normal: Point = [-(bz - az) / length, 0, (bx - ax) / length];
+    const first = this.vertices;
+    const height = top - ground;
+    this.vertex([ax, bottom, az], normal, [0, bottom - ground, height, length], look, 0, tint);
+    this.vertex([bx, bottom, bz], normal, [length, bottom - ground, height, length], look, 0, tint);
+    this.vertex([bx, top, bz], normal, [length, top - ground, height, length], look, 0, tint);
+    this.vertex([ax, top, az], normal, [0, top - ground, height, length], look, 0, tint);
+    this.index.set([first, first + 1, first + 2, first, first + 2, first + 3], this.indices);
+    this.indices += 6;
+  }
+
+  /** A flat polygon looking up: its corners (x, z pairs in units) and the triangles between them. */
+  flat(plan: ArrayLike<number>, faces: ArrayLike<number>, y: number, look: Look, tint: Tint): void {
+    const count = plan.length / 2;
+    this.reserve(count, faces.length);
+    const first = this.vertices;
+    for (let i = 0; i < count; i++) {
+      this.vertex([plan[i * 2], y, plan[i * 2 + 1]], [0, 1, 0], [0, 0, 0, 0], look, 1, tint);
+    }
+    for (let i = 0; i < faces.length; i += 3) {
+      const [a, b, c] = [faces[i], faces[i + 1], faces[i + 2]];
+      const up = facesUp(
+        plan[a * 2],
+        plan[a * 2 + 1],
+        plan[b * 2],
+        plan[b * 2 + 1],
+        plan[c * 2],
+        plan[c * 2 + 1],
+      );
+      this.index[this.indices++] = first + a;
+      this.index[this.indices++] = first + (up ? b : c);
+      this.index[this.indices++] = first + (up ? c : b);
+    }
+  }
+
+  /** A sloping (or vertical) triangle with its own normal, in units. */
+  triangle(a: Point, b: Point, c: Point, look: Look, tint: Tint, part = 1): void {
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const vx = c[0] - a[0];
+    const vy = c[1] - a[1];
+    const vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-6) return;
+    const flip = ny < 0 ? -1 : 1;
+    nx *= flip / length;
+    ny *= flip / length;
+    nz *= flip / length;
+    const vertical = ny < 0.05;
+    this.reserve(3, 3);
+    const first = this.vertices;
+    for (const point of flip < 0 ? [a, c, b] : [a, b, c]) {
+      this.vertex(point, [nx, ny, nz], [0, 40, 0, 0], look, vertical ? 0 : part, tint);
+    }
+    this.index.set([first, first + 1, first + 2], this.indices);
+    this.indices += 3;
+  }
+
+  /** A box along a line from a to b, for walls and hedges: two sides, two ends and the top, in units. */
+  slab(
+    a: Point,
+    b: Point,
+    thickness: number,
+    topA: number,
+    topB: number,
+    look: Look,
+    tint: Tint = NO_TINT,
+  ): void {
+    const length = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    if (length < 0.5) return;
+    const sx = (-(b[2] - a[2]) / length) * (thickness / 2);
+    const sz = ((b[0] - a[0]) / length) * (thickness / 2);
+    const corners = [
+      [a[0] + sx, a[2] + sz],
+      [b[0] + sx, b[2] + sz],
+      [b[0] - sx, b[2] - sz],
+      [a[0] - sx, a[2] - sz],
+    ];
+    const bottoms = [a[1], b[1], b[1], a[1]];
+    const tops = [topA, topB, topB, topA];
+    this.reserve(20, 30);
+    for (let side = 0; side < 4; side++) {
+      const next = (side + 1) % 4;
+      const [px, pz] = corners[side];
+      const [qx, qz] = corners[next];
+      const width = Math.hypot(qx - px, qz - pz) || 1;
+      const normal: Point = [-(qz - pz) / width, 0, (qx - px) / width];
+      const first = this.vertices;
+      const height = tops[side] - bottoms[side];
+      this.vertex([px, bottoms[side], pz], normal, [0, 0, height, width], look, 0, tint);
+      this.vertex([qx, bottoms[next], qz], normal, [width, 0, height, width], look, 0, tint);
+      this.vertex([qx, tops[next], qz], normal, [width, height, height, width], look, 0, tint);
+      this.vertex([px, tops[side], pz], normal, [0, height, height, width], look, 0, tint);
+      this.index.set([first, first + 1, first + 2, first, first + 2, first + 3], this.indices);
+      this.indices += 6;
+    }
+    const first = this.vertices;
+    for (let i = 0; i < 4; i++) {
+      this.vertex([corners[i][0], tops[i], corners[i][1]], [0, 1, 0], [0, 60, 60, 0], look, 0, tint);
+    }
+    this.index.set([first, first + 1, first + 2, first, first + 2, first + 3], this.indices);
+    this.indices += 6;
+  }
+
+  /** The arrays at their final size. */
+  build(): MeshArrays {
+    const size = this.vertices * 4;
+    return {
+      position: this.position.slice(0, size),
+      normal: this.normal.slice(0, size),
+      facade: this.facade.slice(0, size),
+      look: this.look.slice(0, size),
+      tint: this.tint.slice(0, size),
+      index: this.index.slice(0, this.indices),
+    };
+  }
+}
+
+/** Whether a triangle of the plan (x east, z south) looks up when its corners are taken in order. */
+export function facesUp(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): boolean {
+  return (bz - az) * (cx - ax) - (bx - ax) * (cz - az) > 0;
+}
+
+export const metres = (value: number): number => value / UNIT;
+
+/** Styles whose flat roofs have a parapet around them. */
+export const hasParapet = (style: number): boolean => style !== Style.Industrial && style !== Style.Hedge;

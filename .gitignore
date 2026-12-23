@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+
+# Next.js
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# tests
+playwright-report/
+test-results/
+coverage/
+
+# Vercel and local environment
+.vercel
+.env
+.env*.local
+
+# pipeline: downloads (several GB), intermediate results and Python caches
+pipeline/.cache/
+pipeline/.venv/
+pipeline/htmlcov/
+pipeline/.coverage
+pipeline/coverage.*
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# OS
+.DS_Store
+Thumbs.db

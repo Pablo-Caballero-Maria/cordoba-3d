@@ -1,0 +1,292 @@
+/** Lamps, benches, bins, traffic lights and parked cars around the player. */
+import {
+  Color,
+  DynamicDrawUsage,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Quaternion,
+  Vector3,
+  type BufferGeometry,
+  type MeshStandardMaterial,
+} from "three";
+
+import { TILE_SIZE } from "@/lib/world/constants";
+import { hash } from "@/lib/world/geometry";
+import { Prop } from "@/lib/world/styles";
+import type { Transit } from "@/lib/game/transit";
+import type { Collision } from "./collision";
+import { PAINTS, VEHICLES } from "./actors/vehicles";
+import { IRON, Kit, LAMP, MARBLE, STONE, Stuff, type Finish } from "./kit";
+import { distanceToTile, type World } from "./world";
+
+const WOOD: Finish = { colour: "#7a5636" };
+const GREY: Finish = { colour: "#8d9193", stuff: Stuff.Metal };
+const WATER: Finish = { colour: "#4f8fa3", stuff: Stuff.Glass };
+
+/** The council's containers: packaging, paper, glass, organic and the rest. */
+const BINS = ["#5f6b62", "#e0b92c", "#2f69ad", "#3f8a4a", "#8a5a34"];
+
+function lamp(): BufferGeometry {
+  return new Kit()
+    .cylinder(0, 0, 0, 0.055, 0.09, 7.6, GREY, 7)
+    .bar([0, 7.5, 0], [0, 7.75, 1.5], 0.04, GREY)
+    .box(0, 7.68, 1.6, 0.24, 0.07, 0.62, GREY)
+    .box(0, 7.65, 1.6, 0.2, 0.03, 0.52, LAMP)
+    .build();
+}
+
+/** The lanterns of the old town, on an iron post. */
+function lantern(): BufferGeometry {
+  return new Kit()
+    .lathe(
+      0,
+      0,
+      0,
+      [
+        [0.16, 0],
+        [0.16, 0.18],
+        [0.07, 0.4],
+        [0.05, 1.2],
+        [0.045, 2.7],
+        [0.1, 2.82],
+      ],
+      IRON,
+      8,
+    )
+    .cylinder(0, 2.82, 0, 0.2, 0.12, 0.44, LAMP, 6)
+    .cylinder(0, 3.26, 0, 0.04, 0.25, 0.2, IRON, 6)
+    .sphere(0, 3.5, 0, 0.05, IRON, 1, 6)
+    .build();
+}
+
+function bench(): BufferGeometry {
+  const kit = new Kit();
+  for (const x of [-0.75, 0.75])
+    kit.box(x, 0, 0, 0.07, 0.42, 0.44, IRON).box(x, 0.4, -0.22, 0.06, 0.46, 0.05, IRON);
+  for (const z of [-0.15, 0, 0.15]) kit.box(0, 0.42, z, 1.8, 0.045, 0.12, WOOD);
+  for (const y of [0.58, 0.74]) kit.box(0, y, -0.24, 1.8, 0.11, 0.04, WOOD);
+  return kit.build();
+}
+
+function signal(): BufferGeometry {
+  const kit = new Kit()
+    .cylinder(0, 0, 0, 0.055, 0.065, 3.1, IRON, 7)
+    .box(0, 2.35, 0.13, 0.3, 0.92, 0.2, IRON);
+  ["#d8261c", "#e79a1c", "#25b04c"].forEach((colour, i) =>
+    kit.sphere(0, 3.1 - i * 0.29, 0.22, 0.1, { colour, stuff: i === 2 ? Stuff.Lamp : Stuff.Plain }, 1, 8),
+  );
+  return kit.build();
+}
+
+const body: Finish = { colour: "#ffffff" };
+
+function bin(): BufferGeometry {
+  return new Kit()
+    .cylinder(0, 0.25, 0, 0.2, 0.17, 0.6, body, 10)
+    .cylinder(0, 0, 0, 0.03, 0.03, 0.9, IRON, 5)
+    .build();
+}
+
+function container(): BufferGeometry {
+  return new Kit()
+    .box(0, 0.12, 0, 1.75, 1.18, 1.1, body)
+    .box(0, 1.3, 0, 1.8, 0.16, 1.16, body)
+    .box(0, 1.46, -0.1, 1.3, 0.1, 0.8, { colour: "#3a3d3c" })
+    .build();
+}
+
+function fountain(): BufferGeometry {
+  const ring: [number, number][] = [
+    [1.7, 0],
+    [1.7, 0.55],
+    [1.5, 0.55],
+    [1.5, 0.12],
+  ];
+  return new Kit()
+    .lathe(0, 0, 0, ring, STONE, 24)
+    .cylinder(0, 0.1, 0, 1.52, 1.52, 0.32, WATER, 24)
+    .lathe(
+      0,
+      0.1,
+      0,
+      [
+        [0.3, 0],
+        [0.16, 0.4],
+        [0.13, 1],
+        [0.6, 1.25],
+        [0.62, 1.32],
+        [0.1, 1.3],
+        [0.08, 1.6],
+        [0, 1.66],
+      ],
+      MARBLE,
+      16,
+    )
+    .build();
+}
+
+function bollard(): BufferGeometry {
+  return new Kit()
+    .lathe(
+      0,
+      0,
+      0,
+      [
+        [0.09, 0],
+        [0.075, 0.7],
+        [0.1, 0.74],
+        [0.08, 0.84],
+        [0, 0.88],
+      ],
+      IRON,
+      8,
+    )
+    .build();
+}
+
+function rack(): BufferGeometry {
+  const kit = new Kit();
+  for (const x of [-0.8, 0, 0.8]) {
+    kit.bar([x, 0, -0.35], [x, 0.8, -0.35], 0.025, GREY).bar([x, 0, 0.35], [x, 0.8, 0.35], 0.025, GREY);
+    kit.bar([x, 0.8, -0.36], [x, 0.8, 0.36], 0.025, GREY);
+  }
+  return kit.build();
+}
+
+function tap(): BufferGeometry {
+  return new Kit().box(0, 0, 0, 0.36, 0.95, 0.36, STONE).box(0, 0.7, 0.24, 0.3, 0.1, 0.26, IRON).build();
+}
+
+function stop(): BufferGeometry {
+  return new Kit()
+    .cylinder(0, 0, 0, 0.04, 0.04, 2.7, GREY, 6)
+    .box(0, 2.1, 0.02, 0.5, 0.62, 0.05, { colour: "#1f7a4d" })
+    .box(0, 2.3, 0.05, 0.38, 0.2, 0.02, { colour: "#f4f1e8" })
+    .build();
+}
+
+interface Pool {
+  mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
+  count: number;
+  reach: number;
+}
+
+const CARS = 100;
+
+export class Props {
+  readonly group = new Group();
+  private readonly pools = new Map<number, Pool>();
+  private readonly last = new Vector3(Infinity, 0, 0);
+  private stale = true;
+  private readonly colour = new Color();
+
+  constructor(
+    private readonly world: World,
+    private readonly collision: Collision,
+    kit: MeshStandardMaterial,
+    paint: MeshStandardMaterial,
+    /** Bus stops are not in the tiles: they come with the timetable. */
+    private readonly stops: Transit["stops"],
+  ) {
+    const add = (kind: number, shape: BufferGeometry, size: number, reach: number, material = kit): void => {
+      const mesh = new InstancedMesh(shape, material, size);
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.count = 0;
+      this.group.add(mesh);
+      this.pools.set(kind, { mesh, count: 0, reach });
+    };
+    add(Prop.Lamp, lamp(), 1400, 420);
+    add(Prop.Lantern, lantern(), 1200, 300);
+    add(Prop.Bench, bench(), 500, 170);
+    add(Prop.Signal, signal(), 200, 220);
+    add(Prop.Bin, bin(), 500, 150);
+    add(Prop.Container, container(), 300, 260);
+    add(Prop.BusStop, stop(), 120, 260);
+    add(Prop.Fountain, fountain(), 60, 400);
+    add(Prop.Bollard, bollard(), 900, 110);
+    add(Prop.BikeRack, rack(), 100, 150);
+    add(Prop.DrinkingWater, tap(), 60, 170);
+    for (let shape = 0; shape < 3; shape++) add(CARS + shape, VEHICLES[shape].geometry, 1500, 480, paint);
+  }
+
+  refresh(): void {
+    this.stale = true;
+  }
+
+  update(focus: Vector3): void {
+    if (!this.stale && this.last.distanceToSquared(focus) < 18 ** 2) return;
+    this.stale = false;
+    this.last.copy(focus);
+    for (const pool of this.pools.values()) pool.count = 0;
+    for (const view of this.world.tiles.values()) {
+      if (distanceToTile(focus, view.col, view.row) > 480) continue;
+      const { spots, kinds } = view.data.props;
+      const [ox, oz] = [view.col * TILE_SIZE, view.row * TILE_SIZE];
+      for (let i = 0; i < kinds.length / 3; i++) {
+        const kind = kinds[i * 3];
+        if (kind === Prop.Crossing) continue;
+        const variant = kinds[i * 3 + 2];
+        // Mostly small cars, some tall ones and a few vans.
+        const luck = hash(variant * 3.7 + i);
+        const shape = kind === Prop.Car ? CARS + (luck < 0.58 ? 0 : luck < 0.9 ? 1 : 2) : kind;
+        this.put(
+          shape,
+          spots[i * 4] + ox,
+          spots[i * 4 + 1],
+          spots[i * 4 + 2] + oz,
+          spots[i * 4 + 3],
+          focus,
+          variant,
+        );
+      }
+    }
+    for (const [, x, z] of this.stops) {
+      if (Math.hypot(x - focus.x, z - focus.z) < 260)
+        this.put(Prop.BusStop, x, this.collision.terrainAt(x, z), z, 0, focus, 0);
+    }
+    for (const { mesh, count } of this.pools.values()) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private put(
+    kind: number,
+    x: number,
+    y: number,
+    z: number,
+    angle: number,
+    focus: Vector3,
+    variant: number,
+  ): void {
+    const pool = this.pools.get(kind);
+    if (!pool || pool.count >= pool.mesh.instanceMatrix.count) return;
+    if (Math.hypot(x - focus.x, z - focus.z) > pool.reach) return;
+    MATRIX.compose(SPOT.set(x, y, z), TURN.setFromAxisAngle(UP, angle), ONE);
+    pool.mesh.setMatrixAt(pool.count, MATRIX);
+    if (kind >= CARS) this.colour.set(PAINTS[Math.floor(hash(variant * 1.9 + 5) * PAINTS.length)]);
+    else if (kind === Prop.Container || kind === Prop.Bin) this.colour.set(BINS[variant] ?? BINS[0]);
+    else this.colour.set("#ffffff");
+    pool.mesh.setColorAt(pool.count, this.colour);
+    pool.count += 1;
+  }
+
+  dispose(): void {
+    for (const { mesh } of this.pools.values()) {
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+  }
+}
+
+const MATRIX = new Matrix4();
+const SPOT = new Vector3();
+const TURN = new Quaternion();
+const UP = new Vector3(0, 1, 0);
+const ONE = new Vector3(1, 1, 1);
