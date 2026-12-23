@@ -5,7 +5,7 @@
   "description": "Córdoba (España) en 3D: un mapa interactivo que se recorre como un videojuego, hecho con datos abiertos",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "next dev",
