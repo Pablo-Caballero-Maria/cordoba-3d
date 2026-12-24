@@ -17,9 +17,9 @@ CACHE = ROOT / "pipeline" / ".cache"
 RAW = CACHE / "raw"
 WORK = CACHE / "work"
 OUT = ROOT / "public" / "world"
-# The orthophoto of every tile, at the detail it was published with (25 cm).
-ORTHO = RAW / "ortho-25cm"
-ORTHO_PIXELS = 2048
+# The orthophoto of every tile, at the detail it was published with (15 cm).
+ORTHO = RAW / "ortho-15cm"
+ORTHO_PIXELS = 3328
 
 CRS = "EPSG:25830"
 

@@ -30,14 +30,22 @@ paneles unas pocas veces por segundo, no en cada fotograma.
 
 ## Las fachadas
 
-Guardar cada ventana ocuparía demasiado. Cada edificio lleva 16 bytes con su aspecto (colores, material y qué tiene) y
-cada muro, a qué da: calle, patio o medianera. Con eso se decide dónde va cada hueco, y se hace **dos veces**:
+Hay dos clases de muros:
+
+- **Medidos en una foto.** Llevan la lista de sus huecos, balcones, toldos y franjas de pintura, en centímetros
+  (`lib/world/measures.ts`). La pared se corta en zonas con un hueco y un balcón como mucho (`patchwork`), y cada
+  vértice dice cuáles son. Las medidas viajan a la tarjeta gráfica en una textura, tal como vienen en la tesela.
+- **Los demás.** Cada edificio lleva 24 bytes con su aspecto (colores, material, qué tiene y, si se han medido, la
+  separación y el tamaño de sus ventanas) y cada muro, a qué da: calle, patio o medianera. Con eso y una cuadrícula se
+  decide dónde va cada hueco.
+
+En los dos casos se dibuja **dos veces**:
 
 - `engine/materials/facade.ts` lo dibuja con un _shader_: marcos, cristales, persianas y la profundidad del hueco. Vale
   para toda la ciudad y no cuesta triángulos.
 - `engine/fronts/` pone de verdad, cerca del jugador, lo que sobresale: balcones, rejas, toldos, carteles y puertas.
 
-Las dos leen la misma tabla (`lib/world/openings.ts`, que se inyecta en el _shader_) y el mismo azar (`luck`, escrito en
+En los muros sin medir, las dos leen la misma tabla (`lib/world/openings.ts`, que se inyecta en el _shader_) y el mismo azar (`luck`, escrito en
 TypeScript y en GLSL). Si se cambia uno hay que cambiar el otro, o los balcones dejarán de coincidir con sus ventanas.
 
 Una fachada en curva llega del Catastro como muchos tramos cortos. `lib/world/bends.ts` los une para que las ventanas y
@@ -65,8 +73,14 @@ OpenStreetMap dice que hay una estatua. Representan a quien dicen, pero no son r
   el juego hace al arrancar. Su verde es el de la foto aérea (`greens.ts`).
 - **Hierba** (`engine/plants/grass.ts`): cerca de un millón de briznas alrededor del jugador. La tarjeta gráfica decide dónde crece
   cada una y de qué color, mirando las mismas imágenes que pintan el suelo.
-- **Coches** (`engine/actors/vehicles.ts`): carrocerías hechas de secciones. A partir de 55 m se usa una versión con
+- **Coches** (`engine/actors/vehicles.ts`): los aparcados están donde los vio la foto aérea. Son carrocerías hechas de secciones. A partir de 55 m se usa una versión con
   cinco veces menos triángulos.
+
+## El suelo
+
+El suelo es la foto aérea, ya sin coches, árboles ni sombras (véase [`datos.md`](datos.md#la-foto-aérea)). De cerca, el
+material de cada sitio (`lib/world/stuff.ts`) le añade el grano y el relieve que no caben en 15 cm. En los ajustes se
+puede cambiar por un suelo dibujado (`lib/world/paint.ts`), más nítido y menos real.
 
 ## Luz
 
@@ -84,8 +98,8 @@ que no se ofrece: se pone solo cuando el navegador dibuja con el procesador, que
 
 El realismo manda y el suelo son **30 imágenes por segundo**. Para llegar a las dos cosas:
 
-- Cada cosa se dibuja con el detalle que se puede apreciar: la foto del suelo y los tejados de cada tesela tiene 2 048,
-  1 024 o 512 puntos de lado según lo lejos que esté (`pixelsFor` en `engine/world.ts`), y árboles, peatones y coches
+- Cada cosa se dibuja con el detalle que se puede apreciar: la foto del suelo y los tejados de cada tesela tiene 3 072,
+  1 536 o menos puntos de lado según lo lejos que esté (`pixelsFor` en `engine/world.ts`), y árboles, peatones y coches
   tienen varias formas.
 - Lo que no se ve no se dibuja (véase más abajo).
 - Si aun así no se llega a 30, `engine/pace.ts` baja la resolución poco a poco, hasta la mitad, y la recupera cuando

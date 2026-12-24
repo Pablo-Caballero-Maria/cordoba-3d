@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import sunlight
+from . import floor, sunlight
 from .config import CITY, OUT, RAW, tile_box
 
 OVERVIEW_METRES = 2.5
@@ -17,7 +17,7 @@ OVERVIEW_METRES = 2.5
 
 def _tile(folder: Path, quality: int, tile: tuple[int, int]) -> int:
     target = folder / f"{tile[0]}_{tile[1]}.webp"
-    with Image.open(sunlight.picture(tile)) as image:
+    with Image.open(floor.picture(tile)) as image:
         image.save(target, "WEBP", quality=quality, method=5)
     return target.stat().st_size
 
@@ -41,7 +41,7 @@ def _overview(tiles: list[tuple[int, int]]) -> int:
         if box.x0 < CITY.x0 - 250 or box.x0 >= CITY.x1:
             continue
         side = round(500 * scale)
-        with Image.open(sunlight.picture(tile)) as image:
+        with Image.open(floor.picture(tile)) as image:
             small = image.convert("RGB").resize((side, side), Image.Resampling.BOX)
         whole.paste(small, (round((box.x0 - CITY.x0) * scale), round((CITY.y1 - box.y1) * scale)))
     target = OUT / "overview.webp"

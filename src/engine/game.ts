@@ -175,15 +175,15 @@ export class Game {
     this.renderer.shadowMap.enabled = settings.shadows > 0;
     this.renderer.shadowMap.type = PCFShadowMap;
 
-    if (settings.shade) this.picture = new Picture(this.renderer, 4, settings.shade, this.shared.uNight);
-
     this.client = new WorldClient(data.info.tiles);
     const sharpness = this.renderer.capabilities.getMaxAnisotropy();
     this.world = new World(this.scene, data.info, this.client, this.shared, settings, sharpness);
-    this.world.setMode(options.ground ?? "map");
+    this.world.setMode(options.ground ?? "real");
     this.kit = createKitMaterial(this.shared, settings.materials ? this.world.library : undefined);
     this.collision = new Collision(this.world);
     this.sky = new Sky(this.scene, this.renderer, this.shared);
+    if (settings.shade)
+      this.picture = new Picture(this.renderer, 4, settings.shade, this.shared.uNight, this.sky.balance);
     this.sky.sun.castShadow = settings.shadows > 0;
     this.sky.sun.shadow.mapSize.setScalar(settings.shadows || 1);
     this.cast = new Cast(this.shared);

@@ -211,3 +211,12 @@ def test_the_first_refusal_stops_everything_and_leaves_no_mark(tmp_path, refusal
 
 def test_a_tiny_picture_means_there_is_none():
     assert photos.shrink(picture_bytes(120)) is None
+
+
+def test_a_white_wall_under_the_sky_is_white_and_a_blue_one_is_blue():
+    under_the_sky = facades.to_lab(np.array([[195, 211, 255]], dtype=float))[0]
+    red, green, blue = facades.from_lab(facades.settle(under_the_sky, 90, np.zeros(2)))
+    assert min(red, green, blue) > 220 and blue <= red
+    painted = facades.to_lab(np.array([[44, 93, 155]], dtype=float))[0]
+    red, green, blue = facades.from_lab(facades.settle(painted, 90, np.zeros(2)))
+    assert blue - red > 80

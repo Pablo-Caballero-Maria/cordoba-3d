@@ -5,6 +5,7 @@
  */
 import { UNIT } from "./constants";
 import { Face, Style, Trait } from "./styles";
+import { LOOK } from "./tile";
 
 /** Width, height and sill of an opening, in metres. */
 export type Hole = readonly [width: number, height: number, sill: number];
@@ -17,6 +18,8 @@ export interface Layout {
   balcony: Hole;
   /** How deep in the wall the panes are. */
   depth: number;
+  /** Share of the windows upstairs with bars, if somebody has measured it. */
+  barred?: number;
 }
 
 const COMMON: Layout = { bay: 3.2, window: [1.2, 1.35, 0.95], balcony: [1.2, 2.15, 0.1], depth: 0.16 };
@@ -45,16 +48,38 @@ export const LAYOUTS: readonly Layout[] = Array.from({ length: 13 }, (_, style):
   }
 });
 
+/** Where the measures of its usual window start in the look of a building, in units of 5 cm. */
+export const LAYOUT = 16;
+
+/** The windows of a building: those somebody measured in a photograph or, if nobody did, the usual of its style. */
+export function layoutOf(style: number, looks: Uint8Array, owner: number): Layout {
+  const usual = LAYOUTS[style];
+  const at = owner * LOOK + LAYOUT;
+  if (!looks[at]) return usual;
+  const [bay, width, height, sill] = Array.from(looks.subarray(at, at + 4), (v) => v * UNIT);
+  const balcony: Hole = [width, Math.max(height, 2.1), 0.1];
+  return { ...usual, bay, window: [width, height, sill], balcony, barred: looks[at + 4] / 255 };
+}
+
 /** What there is in a bay. */
-export const Bay = { None: 0, Window: 1, Balcony: 2, Terrace: 3, Door: 4, Shop: 5 } as const;
+export const Bay = {
+  None: 0,
+  Window: 1,
+  Balcony: 2,
+  Terrace: 3,
+  Door: 4,
+  Shop: 5,
+  /** Only in the walls that have been measured. */
+  Garage: 6,
+} as const;
 
 /** Height of the parapet that hides a flat roof, inside the height of the wall. */
 export const PARAPET = 0.95;
 
 /** How many windows fit in a wall. */
-export function bayCount(style: number, length: number, face: number): number {
+export function bayCount({ bay }: Layout, length: number, face: number): number {
   if (face === Face.Blank || length < 1.9) return 0;
-  return Math.max(Math.min(Math.floor((length - 0.3) / LAYOUTS[style].bay), 250), 1);
+  return Math.max(Math.min(Math.floor((length - 0.3) / bay), 250), 1);
 }
 
 export interface Wall {
@@ -115,8 +140,8 @@ export function bayKind(
 }
 
 /** The opening of a bay: how it is centred doesn't change, only its size. `storey` is the height of a floor. */
-export function holeOf(kind: number, style: number, storey: number, cell: number): Hole {
-  const { window, balcony } = LAYOUTS[style];
+export function holeOf(kind: number, style: number, layout: Layout, storey: number, cell: number): Hole {
+  const { window, balcony } = layout;
   const roof = storey - 0.3;
   const wide = cell - 0.4;
   if (kind === Bay.Terrace) return [cell - 0.36, storey - 0.42, 0.1];

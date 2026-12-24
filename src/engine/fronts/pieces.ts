@@ -27,6 +27,27 @@ export function balcony(): BufferGeometry {
   return kit.build();
 }
 
+/** A balcony with a wall instead of a railing, one metre tall: its floor is y = 0. */
+export function parapet(): BufferGeometry {
+  return new Kit()
+    .box(0, -0.13, 0.29, 1, 0.13, 0.58, BODY)
+    .box(0, 0, 0.53, 1, 1, 0.1, BODY)
+    .box(-0.48, 0, 0.24, 0.04, 1, 0.48, BODY)
+    .box(0.48, 0, 0.24, 0.04, 1, 0.48, BODY)
+    .box(0, 1, 0.53, 1.01, 0.04, 0.14, { colour: "#d8d2c6" })
+    .build();
+}
+
+/** A balcony closed with glass, one metre tall. */
+export function bay(): BufferGeometry {
+  const kit = new Kit().box(0, 0, 0.27, 1, 0.06, 0.58, BODY).box(0, 0.94, 0.27, 1, 0.06, 0.58, BODY);
+  kit.box(0, 0.06, 0.25, 0.95, 0.88, 0.5, { colour: "#39444c", stuff: Stuff.Glass });
+  for (const y of [0.05, 0.36, 0.91]) kit.box(0, y, 0.52, 0.97, 0.035, 0.04, BODY);
+  for (let i = 0; i <= 4; i++) kit.box(-0.48 + i * 0.24, 0.05, 0.52, 0.03, 0.88, 0.04, BODY);
+  for (const x of [-0.485, 0.485]) kit.box(x, 0.05, 0.26, 0.03, 0.88, 0.5, BODY);
+  return kit.build();
+}
+
 /** The bars of a window, one metre by one metre with its corner at the bottom. */
 export function grille(): BufferGeometry {
   const kit = new Kit();

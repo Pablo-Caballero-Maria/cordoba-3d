@@ -11,7 +11,7 @@ export const SETTINGS_KEY = "cordoba-settings";
 
 const settingsSchema = z.object({
   quality: z.enum(["auto", "low", "medium", "high"]).catch("auto"),
-  ground: z.enum(["map", "photo"]).catch("map"),
+  ground: z.enum(["real", "drawn"]).catch("real"),
   weather: z.enum(["real", "clear", "cloudy", "rain", "fog"]).catch("real"),
   sound: z.boolean().catch(false),
   labels: z.boolean().catch(true),

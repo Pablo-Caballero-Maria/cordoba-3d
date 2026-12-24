@@ -5,7 +5,7 @@ import { buildTile } from "@/lib/world/build-tile";
 import { TILE_SIZE, tileAt } from "@/lib/world/constants";
 import { FRONT, pieces } from "@/lib/world/fronts";
 import { NO_BAY } from "@/lib/world/mesh";
-import { Bay, bayCount, bayKind, holeOf, luck, wallSeed, type Wall } from "@/lib/world/openings";
+import { Bay, bayCount, bayKind, holeOf, LAYOUTS, luck, wallSeed, type Wall } from "@/lib/world/openings";
 import { KEEPS, Keep, ROOFTOP } from "@/lib/world/rooftops";
 import { Face, Style, Trait } from "@/lib/world/styles";
 import { readTile } from "../world";
@@ -24,9 +24,9 @@ const wall = (more: Partial<Wall> = {}): Wall => ({
 
 describe("the windows", () => {
   it("fit in the wall, and party walls have none", () => {
-    expect(bayCount(Style.Plaster, 12, Face.Street)).toBe(4);
-    expect(bayCount(Style.Plaster, 12, Face.Blank)).toBe(0);
-    expect(bayCount(Style.Plaster, 1.5, Face.Street)).toBe(0);
+    expect(bayCount(LAYOUTS[Style.Plaster], 12, Face.Street)).toBe(4);
+    expect(bayCount(LAYOUTS[Style.Plaster], 12, Face.Blank)).toBe(0);
+    expect(bayCount(LAYOUTS[Style.Plaster], 1.5, Face.Street)).toBe(0);
   });
 
   it("are always drawn alike, and not like those of next door", () => {
@@ -65,7 +65,7 @@ describe("the windows", () => {
     for (const style of Object.values(Style))
       for (const kind of [Bay.Window, Bay.Balcony, Bay.Terrace, Bay.Door, Bay.Shop])
         for (const storey of [2.6, 3, 4.2]) {
-          const [width, height, sill] = holeOf(kind, style, storey, 2.6);
+          const [width, height, sill] = holeOf(kind, style, LAYOUTS[style], storey, 2.6);
           expect(width).toBeLessThan(2.6);
           expect(height).toBeGreaterThan(0.5);
           expect(sill + height).toBeLessThan(storey);
@@ -97,7 +97,10 @@ describe("the centre", () => {
     for (let i = 0; i < doors; i++) {
       const [front, bay] = fronts.doorHead.subarray(i * FRONT.doorHead);
       expect(front).toBeLessThan(fronts.frontOwner.length);
-      expect(bay).toBeLessThan(fronts.frontHead[front * FRONT.head + 4]);
+      // The walls measured in a photograph have no grid: their doors are where they were seen.
+      const measured = fronts.frontMeasure[front * FRONT.measure] >= 0;
+      if (measured) expect(bay).toBe(0);
+      else expect(bay).toBeLessThan(fronts.frontHead[front * FRONT.head + 4]);
     }
   });
 

@@ -16,10 +16,10 @@ beforeEach(() => {
 
 describe("the settings", () => {
   it("are remembered", () => {
-    useSettings.getState().set({ ground: "photo", sound: true });
+    useSettings.getState().set({ ground: "drawn", sound: true });
     useSettings.setState(DEFAULT_SETTINGS);
     useSettings.getState().load();
-    expect(useSettings.getState()).toMatchObject({ ground: "photo", sound: true, quality: "auto" });
+    expect(useSettings.getState()).toMatchObject({ ground: "drawn", sound: true, quality: "auto" });
     expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).not.toHaveProperty("load");
   });
 

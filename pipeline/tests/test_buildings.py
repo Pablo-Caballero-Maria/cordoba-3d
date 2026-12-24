@@ -105,6 +105,12 @@ def test_stepped_terraces_are_not_a_slope():
     assert not sheds.is_flat
 
 
+def test_a_wall_in_a_yard_is_not_a_little_steep_roof():
+    wedge, shed, steeple = _plane(12, 1.5, 3), _plane(12, 0.4, 3), _plane(60, 1.5, 6)
+    buildings._level_blocks([wedge, shed, steeple], lambda _: True)
+    assert [plane.is_flat for plane in (wedge, shed, steeple)] == [True, False, False]
+
+
 def test_a_party_wall_is_drawn_only_if_one_end_of_it_sticks_out():
     # Two equal houses, and one behind them that is half a metre wider.
     houses = [volume(shapely.box(0, 0, 10, 8)), volume(shapely.box(10, 0, 20, 8)), volume(shapely.box(-0.5, 8, 20, 16))]

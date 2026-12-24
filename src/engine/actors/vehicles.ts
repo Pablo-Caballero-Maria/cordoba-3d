@@ -248,6 +248,7 @@ export const VEHICLES: readonly VehicleShape[] = [
 ]; // prettier-ignore
 export const BUS = 3;
 
+/** The parked cars take theirs by its place here: pipeline/src/cordoba_pipeline/props.py has the same list. */
 export const PAINTS = [
   "#f2f1ed",
   "#f2f1ed",

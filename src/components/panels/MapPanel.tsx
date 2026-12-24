@@ -13,7 +13,6 @@ import { nearestTo, toScreen, toWorld, zoomAt, type MapView, type Size } from "@
 import { CATEGORIES, CATEGORY_INFO, type Category, type Place } from "@/lib/game/places";
 import { useGame } from "@/stores/game";
 import { useProgress } from "@/stores/progress";
-import { useSettings } from "@/stores/settings";
 
 const METRES = 2.5;
 
@@ -31,8 +30,7 @@ export function MapPanel() {
   const drag = useRef({ moved: false, spread: 0 });
   const [target, setTarget] = useState<Target | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<Category>>(new Set());
-  const ground = useSettings((state) => state.ground);
-  const picture = usePicture(worldFile(ground === "photo" ? "overview.webp" : "plan.webp"));
+  const picture = usePicture(worldFile("plan.webp"));
   const close = useGame((state) => state.close);
   const open = useGame((state) => state.open);
 

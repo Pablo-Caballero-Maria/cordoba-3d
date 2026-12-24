@@ -7,7 +7,6 @@ import { VoussoirRing } from "@/components/ui/Voussoirs";
 import { CATEGORY_INFO } from "@/lib/game/places";
 import { useGame } from "@/stores/game";
 import { useProgress } from "@/stores/progress";
-import { useSettings } from "@/stores/settings";
 import { usePicture } from "@/hooks/usePicture";
 
 /** Metres of the plan's pictures per pixel (pipeline/src/cordoba_pipeline/imagery.py). */
@@ -17,8 +16,7 @@ const SIZE = 176;
 export function Minimap() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ring = useRef<HTMLDivElement>(null);
-  const ground = useSettings((state) => state.ground);
-  const picture = usePicture(worldFile(ground === "photo" ? "overview.webp" : "plan.webp"));
+  const picture = usePicture(worldFile("plan.webp"));
   const toggle = useGame((state) => state.toggle);
 
   useEffect(() => {

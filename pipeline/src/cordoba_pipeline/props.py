@@ -10,10 +10,13 @@ from enum import IntEnum
 import numpy as np
 import shapely
 
+from . import sunlight
 from .buildings import OLD_TOWN
-from .config import RAW
+from .config import RAW, tile_of
+from .facades import to_lab
 from .ground import Area, Street, Surface, Way
 from .osm import Osm
+from .overhead import Car
 
 
 class Kind(IntEnum):
@@ -56,6 +59,58 @@ _NODES = {
     ("amenity", "bicycle_parking"): Kind.BIKE_RACK,
 }
 _WASTE = {"ENVASES": 1, "PAPEL": 2, "VIDRIO": 3, "ORGANICA": 4, "ORGÁNICA": 4}
+
+
+# Where nobody parks.
+_WALKED = (
+    Surface.PLAZA,
+    Surface.SETTS,
+    Surface.PEBBLES,
+    Surface.PLAYGROUND,
+    Surface.COURT,
+    Surface.POOL,
+    Surface.WATER,
+)
+
+# The colours of the cars, in the order of PAINTS in src/engine/actors/vehicles.ts.
+PAINTS = np.array([
+    (242, 241, 237), (242, 241, 237), (201, 204, 206), (139, 144, 149), (60, 64, 70), (23, 25, 28), (163, 39, 31),
+    (36, 64, 110), (91, 107, 82), (199, 180, 140),
+])  # fmt: skip
+
+
+# How the cars without a colour of their own share the paints from white to black. The photograph tells which are
+# lighter, but the sun, the shade and the glass of the roofs all make them look grey.
+_GREYS = ((0, 0.36), (2, 0.6), (3, 0.78), (4, 0.92), (5, 1.0))
+_COLOURED = 6
+
+
+def paints(colours: np.ndarray) -> np.ndarray:
+    """The paint of each car (its place in PAINTS) from the colour of its roof in the photograph."""
+    if not len(colours):
+        return np.zeros(0, dtype=int)
+    seen = to_lab(sunlight.clear(np.asarray(colours, dtype=np.uint8)).astype(float))
+    # A grey car is a bit blue in the dark and not in the light: what most of those as light as it have is no colour.
+    order = np.argsort(seen[:, 0], kind="stable")
+    bands = np.array_split(order, min(max(len(order) // 8, 1), 24))
+    middle = [np.median(seen[band], axis=0) for band in bands]
+    level, *casts = np.array(middle).T
+    hue = seen[:, 1:] - np.column_stack([np.interp(seen[:, 0], level, cast) for cast in casts])
+    known = to_lab(PAINTS[_COLOURED:].astype(float))[:, 1:]
+    # The direction of the colour counts, not how strong it is.
+    towards = hue @ (known / np.linalg.norm(known, axis=1, keepdims=True)).T
+    found = _COLOURED + np.argmax(towards, axis=1)
+    grey = np.linalg.norm(hue, axis=1) < 11
+    dark = -seen[grey, 0]
+    order = np.searchsorted(np.sort(dark), dark) / max(int(grey.sum()), 1)
+    steps = np.array([upto for _, upto in _GREYS])
+    found[grey] = np.array([paint for paint, _ in _GREYS])[np.searchsorted(steps, order, side="right")]
+    return found
+
+
+def _look(paint: int, body: int) -> int:
+    """The variant of a parked car: its colour, and whether it is small, tall or a van."""
+    return paint + body * len(PAINTS)
 
 
 def _angle(dx: float, dy: float) -> float:
@@ -146,8 +201,39 @@ def lamps(streets: list[Street], solid: shapely.STRtree) -> list[Prop]:
     return _outside(_beside(found, solid, 90), solid)
 
 
+def photographed(cars: list[Car], axes: Axes, solid: shapely.STRtree, squares: shapely.Geometry) -> list[Prop]:
+    """The cars that were parked when the aerial photograph was taken, where they were and of their colour.
+
+    Those on `squares`, where people walk, were unloading or were not cars.
+    """
+    # Motorbikes have no shape of their own.
+    cars = [car for car in cars if car.long >= 3 and not shapely.intersects_xy(squares, car.x, car.y)]
+    found = []
+    for car, paint in zip(cars, paints(np.array([car.colour for car in cars])), strict=True):
+        dx, dy = math.cos(car.angle), math.sin(car.angle)
+        near = axes.near(car.x, car.y, 14)
+        if near:
+            street, ux, uy, foot = near
+            offset = ux * (car.y - foot.y) - uy * (car.x - foot.x)
+            along = dx * ux + dy * uy
+            # Whoever was in the middle of the road was on their way.
+            if abs(along) > 0.85 and street.width > 5 and abs(offset) < street.width * 0.27:
+                continue
+            # They look where the traffic of their side goes.
+            if along * (1 if offset < 0 else -1) < 0:
+                dx, dy = -dx, -dy
+        body = 2 if car.long > 5.3 else 1 if car.long > 4.7 else 0
+        found.append(Prop(Kind.CAR, car.x, car.y, _angle(dx, dy), _look(int(paint), body)))
+    return _outside(found, solid)
+
+
+def _any_car(rng: np.random.Generator) -> int:
+    """Mostly small cars, some tall ones and a few vans."""
+    return _look(int(rng.integers(len(PAINTS))), int(rng.choice(3, p=(0.58, 0.32, 0.1))))
+
+
 def parked(streets: list[Street], areas: list[Area], solid: shapely.STRtree) -> list[Prop]:
-    """Parked cars along the kerbs and in the car parks. They are invented: they say how a street is used."""
+    """Parked cars along the kerbs and in the car parks, for where nobody has looked for the real ones."""
     rng = np.random.default_rng(3)
     found = []
     for street in streets:
@@ -164,7 +250,7 @@ def parked(streets: list[Street], areas: list[Area], solid: shapely.STRtree) -> 
                 dx, dy = (b.x - a.x) / length, (b.y - a.y) / length
                 offset = (street.width / 2 - 0.15) * side
                 heading = _angle(dx * -side, dy * -side)
-                found.append(Prop(Kind.CAR, a.x - dy * offset, a.y + dx * offset, heading, int(rng.integers(256))))
+                found.append(Prop(Kind.CAR, a.x - dy * offset, a.y + dx * offset, heading, _any_car(rng)))
     # Nobody parks along a country road.
     found = _beside(found, solid, 28)
     for area in areas:
@@ -188,7 +274,7 @@ def _rows(polygon: shapely.Polygon, rng: np.random.Generator) -> list[Prop]:
         for along in np.arange(2.0, lengths[long] - 1.5, 2.6):
             x, y = corners[0] + u * along + v * row
             if rng.random() < 0.6 and shapely.contains_xy(inner, x, y):
-                found.append(Prop(Kind.CAR, x, y, _angle(*(v * facing)), int(rng.integers(256))))
+                found.append(Prop(Kind.CAR, x, y, _angle(*(v * facing)), _any_car(rng)))
         row += 5.2 if facing == 1 else 10.8
         facing = -facing
     return found
@@ -230,14 +316,24 @@ def _outside(props: list[Prop], solid: shapely.STRtree) -> list[Prop]:
 
 
 def every(
-    osm: Osm, streets: list[Street], areas: list[Area], footprints: list[shapely.Polygon], things: np.ndarray
+    osm: Osm,
+    streets: list[Street],
+    areas: list[Area],
+    footprints: list[shapely.Polygon],
+    things: np.ndarray,
+    cars: dict[tuple[int, int], list[Car]] | None = None,
 ) -> list[Prop]:
-    """`things` is what stands in the streets and is not a plant: x, y, height and width."""
-    axes, solid = Axes(streets), shapely.STRtree(footprints)
+    """`things` is what stands in the streets and is not a plant: x, y, height and width. `cars` are those of the aerial
+    photograph, by tile."""
+    axes, solid, cars = Axes(streets), shapely.STRtree(footprints), cars or {}
+    squares = shapely.union_all([a.polygon.buffer(-1) for a in areas if a.surface in _WALKED])
+    shapely.prepare(squares)
+    invented = [car for car in parked(streets, areas, solid) if tile_of(car.x, car.y) not in cars]
     return [
         *mapped(osm, axes),
         *containers(axes),
         *lamps(streets, solid),
-        *parked(streets, areas, solid),
+        *photographed([car for tile in cars.values() for car in tile], axes, solid, squares),
+        *invented,
         *terraces(things, streets, areas, solid),
     ]

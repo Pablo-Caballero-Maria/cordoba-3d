@@ -8,13 +8,13 @@ import {
   DoubleSide,
   MeshStandardMaterial,
   NearestFilter,
-  SRGBColorSpace,
   Vector4,
   type IUniform,
   type Texture,
 } from "three";
 
 import { UNIT } from "@/lib/world/constants";
+import { RECORD } from "@/lib/world/measures";
 import { Cover } from "@/lib/world/styles";
 import { LOOK } from "@/lib/world/tile";
 import { WALLS } from "./facade-walls";
@@ -29,28 +29,28 @@ attribute vec4 facade;
 attribute vec4 look;
 attribute vec4 tint;
 attribute vec4 grid;
-attribute float owner;
+attribute vec4 owner;
 varying vec2 vFacade;
 flat varying vec2 vSize;
 flat varying vec4 vLook;
 flat varying vec4 vTint;
 flat varying vec4 vGrid;
-flat varying float vOwner;
+flat varying vec4 vOwner;
 varying vec3 vPlace;
 varying vec3 vFace;
 `;
 
 const FRAGMENT_HEAD = /* glsl */ `
-uniform float uNight, uWet, uPhoto, uTime, uDetail, uSunshine;
+uniform float uNight, uWet, uTime, uDetail, uSunshine;
 uniform vec3 uSunward, uSkyColour, uFocus;
-uniform sampler2D uTileMap, uLooks;
+uniform sampler2D uTileMap, uLooks, uMeasures;
 uniform vec4 uTileBox;
 varying vec2 vFacade;
 flat varying vec2 vSize;
 flat varying vec4 vLook;
 flat varying vec4 vTint;
 flat varying vec4 vGrid;
-flat varying float vOwner;
+flat varying vec4 vOwner;
 varying vec3 vPlace;
 varying vec3 vFace;
 ${NOISE}
@@ -63,9 +63,12 @@ ${WALLS}
 // Here the normal is already the world's.
 Skin roof(float cover, vec3 n, vec2 dx, vec2 dy) {
   // Its own photo, or the colour the pipeline read in it. The sides of a step have no photo.
-  float seen = uTileBox.w * smoothstep(0.35, 0.5, n.y);
+  vec2 place = (vPlace.xz - uTileBox.xy) / uTileBox.z;
+  // A building on the edge of a tile goes on where its picture ends.
+  float within = step(max(abs(place.x - 0.5), abs(place.y - 0.5)), 0.5);
+  float seen = uTileBox.w * within * smoothstep(0.35, 0.5, n.y);
   vec3 taken = pow(vTint.rgb / 255.0, vec3(2.2)) * 1.5;
-  taken = mix(taken, textureGrad(uTileMap, (vPlace.xz - uTileBox.xy) / uTileBox.z, dx / uTileBox.z, dy / uTileBox.z).rgb, seen);
+  taken = mix(taken, textureGrad(uTileMap, place, dx / uTileBox.z, dy / uTileBox.z).rgb, seen);
   Skin skin = Skin(taken, 0.95, 0.0, vec3(0.0), vec3(0.0, 0.0, 1.0));
   vec2 down = length(n.xz) > 0.02 ? normalize(n.xz) : vec2(0.0, 1.0);
   vec2 side = vec2(-down.y, down.x);
@@ -108,17 +111,21 @@ export interface TilePicture {
 
 const ROW = 64;
 
-/** How every building of a tile looks, as a picture with a row of 64 buildings of 4 dots each. */
-export function looksTexture(looks: Uint8Array): DataTexture {
-  const rows = Math.max(Math.ceil(looks.length / LOOK / ROW), 1);
-  const data = new Uint8Array(rows * ROW * LOOK);
-  data.set(looks);
-  const texture = new DataTexture(data, ROW * 4, rows);
-  texture.colorSpace = SRGBColorSpace;
+/** Bytes for the shader, as a picture with 64 records of some bytes in each row. */
+function recordsTexture(records: Uint8Array, size: number): DataTexture {
+  const rows = Math.max(Math.ceil(records.length / size / ROW), 1);
+  const data = new Uint8Array(rows * ROW * size);
+  data.set(records);
+  const texture = new DataTexture(data, (ROW * size) / 4, rows);
   texture.minFilter = texture.magFilter = NearestFilter;
   texture.needsUpdate = true;
   return texture;
 }
+
+/** How every building of a tile looks. */
+export const looksTexture = (looks: Uint8Array): DataTexture => recordsTexture(looks, LOOK);
+/** What the photographs show of the walls of a tile. */
+export const measuresTexture = (measures: Uint8Array): DataTexture => recordsTexture(measures, RECORD);
 
 export interface FacadeOptions {
   library: LibraryUniforms;
@@ -128,6 +135,7 @@ export interface FacadeOptions {
   detail: number;
   picture?: TilePicture;
   looks?: Texture;
+  measures?: Texture;
 }
 
 export function createFacadeMaterial(shared: SharedUniforms, options: FacadeOptions): MeshStandardMaterial {
@@ -137,6 +145,7 @@ export function createFacadeMaterial(shared: SharedUniforms, options: FacadeOpti
   const own = {
     ...(options.picture ?? { uTileMap: { value: null }, uTileBox: { value: new Vector4(0, 0, 1, 0) } }),
     uLooks: { value: options.looks ?? null },
+    uMeasures: { value: options.measures ?? null },
     uDetail: { value: options.detail },
   };
   material.onBeforeCompile = (shader) =>
@@ -171,9 +180,6 @@ export function createFacadeMaterial(shared: SharedUniforms, options: FacadeOpti
           Skin skin;
           if (vLook.w > 0.5) {
             skin = roof(vTint.w, outward, dFdx(vPlace.xz), dFdy(vPlace.xz));
-            if (uPhoto > 0.5 && uTileBox.w > 0.5) {
-              skin.colour = texture2D(uTileMap, (vPlace.xz - uTileBox.xy) / uTileBox.z).rgb;
-            }
           } else {
             vec3 along = vec3(outward.z, 0.0, -outward.x);
             vec3 eye = vPlace - cameraPosition;

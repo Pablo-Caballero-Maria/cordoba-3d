@@ -42,6 +42,16 @@ describe("greenOf", () => {
   it("never goes over what its attribute can carry", () => {
     for (const share of greenOf(Species.Orange, 255, 255, 255, 1)) expect(share).toBeLessThanOrEqual(MOST);
   });
+
+  it("turns a plane tree brown, but never an orange tree", () => {
+    const redness = (species: number) => {
+      const [red, green] = greenOf(species, 110, 80, 50, 0.5);
+      return red / green;
+    };
+    expect(redness(Species.Broadleaf)).toBeGreaterThan(1.8);
+    // Its leaves are greener than red to begin with: this much still leaves them green.
+    expect(redness(Species.Orange)).toBeLessThan(1.5);
+  });
 });
 
 describe("blocksOf", () => {

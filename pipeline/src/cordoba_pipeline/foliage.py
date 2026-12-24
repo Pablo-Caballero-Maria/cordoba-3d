@@ -19,6 +19,8 @@ SIDE = 512
 # Each cell is painted this many times bigger and then shrunk.
 FINE = 3
 CELLS = (4, 2)
+# How much of its colour a leaf keeps in a crown: from a few metres it is mixed with the sky it reflects and with shade.
+KEPT = 0.45
 OUT = ROOT / "public" / "materials" / "foliage.webp"
 
 type Rgb = tuple[int, int, int]
@@ -255,6 +257,15 @@ def frond(seed: int) -> Image.Image:
     return sprig.finish()
 
 
+def _in_a_crown(sheet: Image.Image) -> Image.Image:
+    """The leaves with the colour that they have on the tree, much greyer than in the hand."""
+    data = np.asarray(sheet).astype(float) / 255
+    light = data[..., :3] ** 2.2
+    grey = light @ np.array([0.2126, 0.7152, 0.0722])
+    data[..., :3] = (grey[..., None] + (light - grey[..., None]) * KEPT) ** (1 / 2.2)
+    return Image.fromarray(np.uint8(np.round(data * 255)))
+
+
 def atlas() -> Image.Image:
     """The cells in the order of the species (trees.Species)."""
     brown, grey = (92, 74, 54), (120, 110, 96)
@@ -276,7 +287,7 @@ def atlas() -> Image.Image:
     sheet = Image.new("RGBA", (SIDE * CELLS[0], SIDE * CELLS[1]))
     for i, cell in enumerate(cells):
         sheet.paste(cell, (i % CELLS[0] * SIDE, i // CELLS[0] * SIDE))
-    return sheet
+    return _in_a_crown(sheet)
 
 
 def main() -> None:

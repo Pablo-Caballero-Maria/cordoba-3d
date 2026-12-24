@@ -40,6 +40,25 @@ def test_a_wall_looks_at_the_street_or_at_its_neighbour(city):
     assert left["E"] == right["W"] == Face.BLANK
 
 
+def test_a_roof_on_posts_hides_no_front(city):
+    def of_a_canopy(x0: float, y0: float, x1: float, y1: float, base: float) -> Volume:
+        volume = house(0, 2)
+        volume.polygon, volume.base, volume.top = shapely.box(x0, y0, x1, y1), base, 3.4
+        volume.floating = base > 0
+        return volume
+
+    roof, post = of_a_canopy(1, -4, 9, -0.2, 3), of_a_canopy(4.9, -0.6, 5.1, -0.4, 0)
+    faces = fronts.classify([*city.volumes, roof, post], [0], [street("", -5).line], [])
+    assert dict(zip("SENW", faces.tolist(), strict=True))["S"] == Face.STREET
+
+
+def test_a_wall_under_its_own_roof_is_indoors(city):
+    nave = house(0, 0)
+    nave.polygon, nave.base, nave.floating = shapely.box(0, -20, 10, -0.2), 5, True
+    faces = fronts.classify([*city.volumes, nave], [0], [street("", -5).line], [])
+    assert dict(zip("SENW", faces.tolist(), strict=True))["S"] != Face.STREET
+
+
 def test_portals_go_to_the_front_of_their_building_with_the_name_of_the_map(city):
     portals = [Portal("left", 3, 1, 7, "Calle Capitan Galan")]
     placed = fronts.Fronts(city).add_portals(portals, [street("Calle Capitán Galán", -5)])
@@ -100,10 +119,15 @@ def test_portals_are_read_from_the_gml(tmp_path):
 
 
 @pytest.mark.parametrize("style", list(Style))
-def test_every_style_has_a_usual_look_that_fits_in_16_bytes(style):
+def test_every_style_has_a_usual_look_that_fits_in_24_bytes(style):
     for seed in range(40):
-        packed = looks.usual(style, seed, 4).pack()
-        assert len(packed) == 16
+        look = looks.usual(style, seed, 4)
+        packed = look.pack()
+        assert len(packed) == 24
+        # Nobody has measured its windows.
+        assert packed[16:] == bytes(8)
+        look.layout = (60, 24, 28, 18, 255)
+        assert look.pack()[16:] == bytes([60, 24, 28, 18, 255, 0, 0, 0])
 
 
 def test_neighbours_are_not_painted_alike():

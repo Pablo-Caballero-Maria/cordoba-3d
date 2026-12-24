@@ -22,6 +22,13 @@ def test_every_crown_is_a_tree_with_its_height_and_width():
     assert other == pytest.approx([80, 70, 6, 4], abs=1)
 
 
+def test_the_holes_of_a_crown_are_filled_without_widening_it():
+    tall = wood([(60, 60, 6, 2)])
+    tall[::3, ::3] = 0
+    (_, _, _, width) = trees.measure_crowns(tall, np.zeros((120, 120), dtype=bool))[0]
+    assert width == pytest.approx(4, abs=0.4)
+
+
 def test_roofs_have_no_trees():
     blocked = np.zeros((120, 120), dtype=bool)
     blocked[:, :60] = True

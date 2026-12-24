@@ -11,8 +11,11 @@ export interface TileMeta {
   signs?: string[];
 }
 
-/** Bytes per building in `ownerLook`: wall, material, trim, plinth, door, terraces, metal and traits. */
-export const LOOK = 16;
+/**
+ * Bytes per building in `ownerLook`: wall, material, trim, plinth, door, terraces, metal, traits and, if someone has
+ * measured it, its usual window (`layoutOf` in openings.ts).
+ */
+export const LOOK = 24;
 
 /** Bytes per volume in `volumeHead`: floors, style, cover, seed, rings and whether it floats. */
 export const HEAD = 6;
@@ -39,6 +42,11 @@ export interface TileArrays {
   signCorner: Uint32Array;
   signAt: Uint16Array;
   signTrade: Uint8Array;
+  /** What the photographs show of some walls (./measures.ts): the first corner of each one, how many openings (plus
+   *  one, or 0 if nobody knows) and things that hang from it, and the records with all of them. */
+  measureCorner: Uint32Array;
+  measureCount: Uint16Array;
+  measures: Uint8Array;
   roofCount: Uint16Array;
   roofPlan: Int16Array;
   roofHeight: Uint16Array;
@@ -90,6 +98,9 @@ const EMPTY: TileArrays = {
   signCorner: new Uint32Array(0),
   signAt: new Uint16Array(0),
   signTrade: new Uint8Array(0),
+  measureCorner: new Uint32Array(0),
+  measureCount: new Uint16Array(0),
+  measures: new Uint8Array(0),
   roofCount: new Uint16Array(0),
   roofPlan: new Int16Array(0),
   roofHeight: new Uint16Array(0),

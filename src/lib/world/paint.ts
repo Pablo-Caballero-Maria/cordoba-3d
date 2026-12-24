@@ -15,7 +15,8 @@ export interface Patch {
   size: number;
 }
 
-export type GroundMode = "map" | "photo";
+/** The aerial photo as it is, once the pipeline has bared its ground, or a drawing of the streets over it. */
+export type GroundMode = "real" | "drawn";
 
 export type Canvas2D = OffscreenCanvasRenderingContext2D;
 
@@ -291,6 +292,28 @@ function paintCrossings(pen: Canvas2D, tile: Tile): void {
   }
 }
 
+/** The ground under the roofs on posts: the photo only has their top. */
+function paintShelters(pen: Canvas2D, tile: Tile): void {
+  const under = new Path2D();
+  let ring = 0;
+  let point = 0;
+  for (let volume = 0; volume < tile.volumeOwner.length; volume++) {
+    const [rings, floating] = tile.volumeHead.subarray(volume * HEAD + 4, volume * HEAD + 6);
+    for (let r = 0; r < rings; r++) {
+      const count = tile.ringLength[ring++];
+      for (let i = 0; i < count && floating; i++) {
+        const at = (point + i) * 2;
+        if (i === 0) under.moveTo(tile.ringPlan[at], tile.ringPlan[at + 1]);
+        else under.lineTo(tile.ringPlan[at], tile.ringPlan[at + 1]);
+      }
+      if (floating) under.closePath();
+      point += count;
+    }
+  }
+  pen.fillStyle = PAVINGS[Paving.Asphalt];
+  pen.fill(under);
+}
+
 /** Puts the photo back where the buildings are, for their roofs to wear it. */
 function paintRoofs(pen: Canvas2D, tile: Tile, photo: CanvasImageSource): void {
   pen.save();
@@ -329,16 +352,20 @@ export function paintGround(
     const photo = photos[i];
     if (photo) pen.drawImage(photo, ...corner(tile), TILE_SIZE * scale + 0.5, TILE_SIZE * scale + 0.5);
   });
-  if (mode === "photo") return;
-
-  const passes: ((tile: Tile) => void)[] = [
-    (tile) => paintAprons(pen, tile, "streets"),
-    (tile) => paintAprons(pen, tile, "pavements"),
-    (tile) => paintAreas(pen, tile),
-    (tile) => paintStreets(pen, tile, detailed),
-    (tile) => (detailed ? paintCrossings(pen, tile) : undefined),
-  ];
-  if (roofs) {
+  const passes: ((tile: Tile) => void)[] =
+    mode === "real"
+      ? // The roofs wear the picture of the whole tile; the one around the player is only for the ground.
+        roofs
+        ? []
+        : [(tile) => paintShelters(pen, tile)]
+      : [
+          (tile) => paintAprons(pen, tile, "streets"),
+          (tile) => paintAprons(pen, tile, "pavements"),
+          (tile) => paintAreas(pen, tile),
+          (tile) => paintStreets(pen, tile, detailed),
+          (tile) => (detailed ? paintCrossings(pen, tile) : undefined),
+        ];
+  if (roofs && mode === "drawn") {
     passes.push((tile) => {
       const photo = photos[tiles.indexOf(tile)];
       if (photo) paintRoofs(pen, tile, photo);

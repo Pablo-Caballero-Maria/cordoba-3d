@@ -20,18 +20,18 @@
 
 [**Jugar ahora**](https://cordoba-3d-nine.vercel.app) · [Registro de cambios](CHANGELOG.md)
 
-<img src="docs/img/barrio.webp" alt="La plaza de San Lorenzo al atardecer, con la iglesia, su rosetón, la fuente y los vecinos" width="820">
+<img src="docs/img/barrio.webp" alt="La plaza de San Lorenzo por la tarde, con la iglesia, su rosetón, la fuente y los vecinos" width="820">
 
 </div>
 
 Cada edificio está donde está y mide lo que mide: la planta, los pisos, el uso, el año y los portales salen del
-Catastro, y las alturas y los tejados, del LiDAR del IGN. Nueve de cada diez llevan además los colores, el material y
-los balcones que se ven en su fotografía oficial. Un _pipeline_ en Python convierte todo eso en teselas binarias, y la web
-las dibuja con three.js.
+Catastro, y las alturas y los tejados, del LiDAR del IGN. Nueve de cada diez llevan además los colores y el material de
+su fotografía oficial, y más de la mitad, cada ventana, puerta y balcón donde están. El suelo es la foto aérea. Un
+_pipeline_ en Python convierte todo eso en teselas binarias, y la web las dibuja con three.js.
 
-| Edificios | Con los colores de su foto | Portales con número | Árboles | Lugares que descubrir | Superficie                                         |
-| :-------: | :------------------------: | :-----------------: | :-----: | :-------------------: | :------------------------------------------------- |
-|  23 610   |           20 899           |       21 946        | 319 735 |          330          | 9 × 8 km de ciudad, más Medina Azahara y la sierra |
+| Edificios | Con los colores de su foto | Con su fachada medida | Portales con número | Árboles | Lugares que descubrir | Superficie                                         |
+| :-------: | :------------------------: | :-------------------: | :-----------------: | :-----: | :-------------------: | :------------------------------------------------- |
+|  23 610   |           20 906           |        13 385         |       21 927        | 318 146 |          330          | 9 × 8 km de ciudad, más Medina Azahara y la sierra |
 
 ## Qué se puede hacer
 
@@ -49,7 +49,7 @@ las dibuja con three.js.
 | :----------------------------------------------------------------------------: | :----------------------------------------------------------------------------------: |
 | ![Un personaje cruza el Puente Romano hacia la Mezquita](docs/img/puente.webp) | ![Las arcadas rojas y blancas de la Mezquita ante el mihrab](docs/img/mezquita.webp) |
 |                              **A vista de dron**                               |                                     **El mapa**                                      |
-|   ![El Puente Romano y el casco histórico al atardecer](docs/img/dron.webp)    |        ![El plano de la ciudad con los lugares marcados](docs/img/mapa.webp)         |
+|   ![El Puente Romano, la Mezquita y el casco histórico](docs/img/dron.webp)    |        ![El plano de la ciudad con los lugares marcados](docs/img/mapa.webp)         |
 
 ## Puesta en marcha
 
@@ -117,7 +117,8 @@ ejecuta en el servidor.
 El código tiene licencia [MIT](LICENSE). Lo que hay en `public/world`, `public/materials` y `public/people` **no**:
 conserva la licencia de sus fuentes.
 
-- Edificios, portales y colores de las fachadas: Dirección General del Catastro.
+- Edificios, portales, y colores y medidas de las fachadas: Dirección General del Catastro (consultado en diciembre de
+  2026). Son datos transformados; las fotografías no se redistribuyen.
 - Ortofoto, relieve y alturas: Instituto Geográfico Nacional, CC BY 4.0 [scne.es](https://www.scne.es).
 - Calles, parques y mobiliario: © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL.
 - Lugares: [datos abiertos del Ayuntamiento de Córdoba](https://datosabiertos.cordoba.es).

@@ -15,6 +15,7 @@ import {
 } from "three";
 
 import { lerp, smoothstep } from "@/lib/world/geometry";
+import { whiteBalance } from "./balance";
 import { NOISE, type SharedUniforms } from "./materials/shared";
 import { CitySun } from "./sun";
 
@@ -67,7 +68,7 @@ const HOURS: { at: number; zenith: Color; horizon: Color; sun: Color; light: num
   },
   {
     at: 14,
-    zenith: colour("#3a78c6"),
+    zenith: colour("#447fc0"),
     horizon: colour("#cfdcE2"),
     sun: colour("#ffe0b4"),
     light: 3.5,
@@ -75,7 +76,7 @@ const HOURS: { at: number; zenith: Color; horizon: Color; sun: Color; light: num
   },
   {
     at: 35,
-    zenith: colour("#2a6cc4"),
+    zenith: colour("#3a78bd"),
     horizon: colour("#bcd6ea"),
     sun: colour("#fff1d8"),
     light: 4.2,
@@ -83,7 +84,7 @@ const HOURS: { at: number; zenith: Color; horizon: Color; sun: Color; light: num
   },
   {
     at: 80,
-    zenith: colour("#2263bd"),
+    zenith: colour("#3374bd"),
     horizon: colour("#b5d3ec"),
     sun: colour("#fff6e6"),
     light: 4.4,
@@ -99,7 +100,8 @@ ${NOISE}
 void main() {
   vec3 d = normalize(vDirection);
   float up = max(d.y, 0.0);
-  vec3 sky = mix(uHorizon, uZenith, pow(1.0 - pow(1.0 - up, 3.0), 0.85));
+  // Half way up it is still pale: only overhead is it all blue.
+  vec3 sky = mix(uHorizon, uZenith, pow(up, 0.72));
   float toSun = max(dot(d, uSun), 0.0);
   float low = 1.0 - smoothstep(0.0, 0.45, uSun.y);
   sky += uSunColour * (pow(toSun, 6.0) * 0.12 * (0.4 + low) + pow(toSun, 60.0) * 0.22) * (1.0 - uNight) * (1.0 - uClouds * 0.8);
@@ -147,6 +149,8 @@ export class Sky {
   private readonly studio = new Scene();
   private readonly pmrem: PMREMGenerator;
   private environment?: WebGLRenderTarget;
+  /** What the picture is multiplied by for white to look white. */
+  readonly balance = new Vector3(1, 1, 1);
   private baked = { altitude: 99, clouds: 9, at: -99 };
   private lightning = 0;
 
@@ -237,6 +241,19 @@ export class Sky {
     this.ambient.groundColor.set(0xd9b98c);
     this.ambient.intensity = ambient * 0.6 * (1 - gloom) + this.lightning;
     this.lightning *= 0.8;
+
+    // The sun on a wall at an angle, the hemisphere of its light and half the sky.
+    const lit = (light: Color, much: number) => [light.r * much, light.g * much, light.b * much] as const;
+    this.balance.fromArray(
+      whiteBalance(
+        [
+          lit(sunColour, (this.sun.intensity * 0.7) / Math.PI),
+          lit(this.ambient.color, this.ambient.intensity / Math.PI),
+          lit(horizon, this.scene.environmentIntensity * 0.35),
+        ],
+        degrees,
+      ),
+    );
 
     this.fog.color.copy(horizon).multiplyScalar(0.96);
     this.fog.density = 0.000055 + weather.fog * 0.0035 + weather.rain * 0.0005 + grey * 0.00006;

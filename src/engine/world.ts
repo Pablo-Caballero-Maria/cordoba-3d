@@ -32,7 +32,7 @@ import { load } from "@/lib/world/format";
 import type { LoadedTile } from "@/worker/api";
 import type { WorldClient } from "@/worker/client";
 import type { Hideable } from "./occlusion";
-import { createFacadeMaterial, looksTexture, type TilePicture } from "./materials/facade";
+import { createFacadeMaterial, looksTexture, measuresTexture, type TilePicture } from "./materials/facade";
 import {
   createGroundMaterial,
   createGroundUniforms,
@@ -86,6 +86,7 @@ export interface TileView {
   hideables: Hideable[];
   picture: TilePicture;
   looks: Texture;
+  measures: Texture;
   materials: MeshStandardMaterial[];
   /** The picture it has: what it shows and how many pixels it is wide. */
   painted: { mode: GroundMode; pixels: number } | null;
@@ -138,7 +139,7 @@ export function solidGeometry(mesh: MeshArrays): BufferGeometry {
   geometry.setAttribute("look", new BufferAttribute(mesh.look, 4));
   geometry.setAttribute("tint", new BufferAttribute(mesh.tint, 4));
   geometry.setAttribute("grid", new BufferAttribute(mesh.grid, 4));
-  geometry.setAttribute("owner", new BufferAttribute(mesh.owner, 1));
+  geometry.setAttribute("owner", new BufferAttribute(mesh.owner, 4));
   geometry.setIndex(new BufferAttribute(mesh.index, 1));
   geometry.boundingSphere = ballOf(mesh.boxes);
   return geometry;
@@ -222,8 +223,8 @@ export class World {
   private readonly landscapeMaterials: MeshStandardMaterial[] = [];
   private readonly plain = new Map<string, Mesh>();
   private plainMaterial?: MeshStandardMaterial;
-  private mode: GroundMode = "map";
-  private window = { x: Infinity, z: Infinity, size: WINDOW, busy: false, mode: "map" as GroundMode };
+  private mode: GroundMode = "real";
+  private window = { x: Infinity, z: Infinity, size: WINDOW, busy: false, mode: "real" as GroundMode };
   private painting = 0;
   private landscape?: { heights: Float32Array; side: number; step: number; x: number; z: number };
   private disposed = false;
@@ -259,7 +260,6 @@ export class World {
 
   setMode(mode: GroundMode): void {
     this.mode = mode;
-    this.shared.uPhoto.value = mode === "photo" ? 1 : 0;
   }
 
   /** The picture of the whole city and the hills around it. */
@@ -461,6 +461,7 @@ export class World {
     };
     const { library, rich } = this;
     const looks = looksTexture(data.looks);
+    const measures = measuresTexture(data.measures);
     const groundMaterial = createGroundMaterial(this.shared, this.ground, picture, library, rich);
     const facade = createFacadeMaterial(this.shared, {
       library,
@@ -468,6 +469,7 @@ export class World {
       detail: this.quality.detail,
       picture,
       looks,
+      measures,
     });
     const terrain = new Mesh(terrainGeometry(this.grid, data), groundMaterial);
     terrain.receiveShadow = true;
@@ -515,6 +517,7 @@ export class World {
       hideables: this.hideablesOf(col, row, data, terrain, solid),
       picture,
       looks,
+      measures,
       materials: [groundMaterial, facade],
       painted: null,
       painting: false,
@@ -637,6 +640,7 @@ export class World {
     });
     for (const material of view.materials) material.dispose();
     view.looks.dispose();
+    view.measures.dispose();
     this.onChange?.();
   }
 

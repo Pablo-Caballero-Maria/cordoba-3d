@@ -43,6 +43,8 @@ export interface BuiltTile {
   fronts: FrontArrays;
   /** How every building looks (LOOK bytes each). */
   looks: Uint8Array;
+  /** What the photographs show of the walls, for the shader (./measures.ts). */
+  measures: Uint8Array;
   /** What is on the roofs (ROOFTOP numbers each). */
   rooftops: Float32Array;
 }
@@ -100,10 +102,17 @@ function addBuildings(tile: Tile, mesh: MeshBuilder, fronts: FrontBuilder): void
       };
       const draw = (edges: readonly number[]): void => {
         const walls = edges.map(wallAt);
+        const [{ corner: first, ends: along, levels: heights, face }] = walls;
+        const paint = fronts.paintOf(first);
+        const strips = walls.length === 1 ? fronts.addMeasured(walls[0]) : null;
+        if (strips) {
+          mesh.measuredWall(along, heights, look, tint, face, strips, paint);
+          return;
+        }
         fronts.addBend(walls).forEach(({ before, whole, pieces }, k) => {
           const { ends, levels } = walls[k];
           for (const { grid, from, to } of pieces)
-            mesh.wall(ends, levels, look, tint, grid, from, to, before, whole);
+            mesh.wall(ends, levels, look, tint, grid, from, to, before, whole, paint);
         });
       };
       const bends = bendsOf({
@@ -122,7 +131,10 @@ function addBuildings(tile: Tile, mesh: MeshBuilder, fronts: FrontBuilder): void
     }
     const plan = tile.ringPlan.subarray(firstCorner * 2, corner * 2);
     if (faces === 0) {
-      mesh.flat(plan, earcut(plan, holes), unitsY(top), look, tint);
+      const triangles = earcut(plan, holes);
+      mesh.flat(plan, triangles, unitsY(top), look, tint);
+      // Whoever walks under it sees its other side.
+      if (floating) mesh.flat(plan, triangles, unitsY(base), look, tint, -1);
       continue;
     }
     const kept = corner - firstCorner;
@@ -352,6 +364,7 @@ export function buildTile(tile: Tile): BuiltTile {
     walls: wallsOf(tile),
     fronts: fronts.build(),
     looks: tile.ownerLook.slice(),
+    measures: tile.measures.slice(),
     rooftops: rooftops(tile),
   };
 }
@@ -359,7 +372,7 @@ export function buildTile(tile: Tile): BuiltTile {
 /** The buffers that can move to the page instead of being copied. */
 export function transferables(built: BuiltTile): ArrayBuffer[] {
   const views: ArrayBufferView[] = [built.heights, built.normals, ...Object.values(built.footprints)];
-  views.push(built.looks, built.rooftops, built.walls, ...Object.values(built.fronts));
+  views.push(built.looks, built.measures, built.rooftops, built.walls, ...Object.values(built.fronts));
   if (built.solid) views.push(...Object.values(built.solid));
   if (built.water) views.push(...Object.values(built.water));
   if (built.waterLevels) views.push(built.waterLevels);

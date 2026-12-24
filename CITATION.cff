@@ -6,8 +6,8 @@ abstract: "Mapa 3D interactivo de Córdoba (España) que se recorre a pie, en co
 authors:
   - family-names: "Caballero María"
     given-names: "Pablo"
-version: 1.2.0
-date-released: 2026-12-23
+version: 1.3.0
+date-released: 2026-12-24
 license: MIT
 repository-code: "https://github.com/Pablo-Caballero-Maria/cordoba-3d"
 url: "https://cordoba-3d-nine.vercel.app"

@@ -35,7 +35,7 @@ export const createGroundUniforms = (city: Vector4): GroundUniforms => ({
 /** Grass that the photo caught under a tree is bluish: this is how it looks in the sun, and as bright. */
 export const SUNLIT = /* glsl */ `
 vec3 sunlit(vec3 grass) {
-  vec3 warm = vec3(max(grass.r, grass.g * 0.78), grass.g, min(grass.b, grass.g * 0.42));
+  vec3 warm = vec3(max(grass.r, grass.g * 0.78), grass.g, min(grass.b, grass.g * 0.56));
   return warm * (dot(grass, vec3(0.3, 0.59, 0.11)) + 0.012) / dot(warm, vec3(0.3, 0.59, 0.11));
 }
 `;
@@ -43,7 +43,7 @@ vec3 sunlit(vec3 grass) {
 const FRAGMENT_HEAD = /* glsl */ `
 uniform sampler2D uOverview, uAround, uTileMap, uWindowMap, uWindowStuff;
 uniform vec4 uCity, uAroundBox, uTileBox, uWindow;
-uniform float uWet, uPhoto, uNight, uTime;
+uniform float uWet, uNight, uTime;
 varying vec3 vPlace;
 ${NOISE}
 ${LAMPLIGHT}
@@ -67,12 +67,10 @@ const COLOUR = /* glsl */ `
   vec2 rim = smoothstep(vec2(0.0), vec2(0.06), q) * smoothstep(vec2(1.0), vec2(0.94), q);
   vec3 sharp = texture2D(uWindowMap, clamp(q, 0.0, 1.0)).rgb;
   ground = mix(ground, sharp, rim.x * rim.y * uWindow.w);
-  // In the drawn city the shadows of the photo are out of place: they become earth or grass.
-  if (uPhoto < 0.5) {
-    float light = dot(ground, vec3(0.3, 0.59, 0.11));
-    vec3 earth = mix(vec3(0.23, 0.2, 0.13), vec3(0.15, 0.19, 0.075), smoothstep(-0.012, 0.012, ground.g - ground.r));
-    ground = mix(earth * (0.72 + light * 3.0), ground, smoothstep(0.004, 0.03, light));
-  }
+  // The shadows that are left in the photo are out of place: they become earth or grass.
+  float light = dot(ground, vec3(0.3, 0.59, 0.11));
+  vec3 earth = mix(vec3(0.23, 0.2, 0.13), vec3(0.15, 0.19, 0.075), smoothstep(-0.012, 0.012, ground.g - ground.r));
+  ground = mix(earth * (0.72 + light * 3.0), ground, smoothstep(0.004, 0.03, light));
   // The substance: grain that only shows up close, and relief.
   float pixel = max(length(dFdx(spot)), length(dFdy(spot)));
   float close = 1.0 - smoothstep(0.04, 0.35, pixel);
@@ -82,9 +80,9 @@ const COLOUR = /* glsl */ `
   #ifdef RICH
   vec3 code = texture2D(uWindowStuff, clamp(q, 0.0, 1.0)).rgb * step(0.02, min(rim.x, rim.y)) * uWindow.w;
   int kind = int(step(0.5, code.r) + 2.0 * step(0.5, code.g) + 4.0 * step(0.5, code.b));
-  if (uPhoto < 0.5) ground = mix(ground, sunlit(ground), kind == 4 ? 1.0 : kind == 0 ? plants : 0.0);
+  ground = mix(ground, sunlit(ground), kind == 4 ? 1.0 : kind == 0 ? plants : 0.0);
   if (kind == 0 && plants > 0.5) kind = 4;
-  if (pixel < 0.6 && uPhoto < 0.5) {
+  if (pixel < 0.6) {
     // Every few metres the material is taken from another place, or its repetition shows on wide ground.
     vec2 shift = kind == 0 || kind == 1 || kind == 4 || kind == 6 ? vec2(noise2(spot * 0.07), noise2(spot * 0.07 + 31.0)) * 9.0 : vec2(0.0);
     vec2 dx = dFdx(spot), dy = dFdy(spot);
@@ -94,8 +92,8 @@ const COLOUR = /* glsl */ `
     tilt = grain.tilt * share * (kind == 4 ? 1.2 : 0.9);
     gritty = mix(0.97, grain.rough, share);
   }
-  // Fountains and pools: the only thing this blue. Clear water with small ripples.
-  float water = smoothstep(0.05, 0.13, ground.b - ground.r) * uWindow.w * step(uPhoto, 0.5);
+  // Fountains and pools: the only thing this blue, much more than asphalt in the shade. Clear water with small ripples.
+  float water = smoothstep(0.16, 0.28, ground.b - ground.r) * uWindow.w;
   if (water > 0.0) {
     vec2 wave = spot * 2.3 + uTime * vec2(0.35, 0.22);
     vec2 ripple = vec2(noise2(wave) - noise2(wave + vec2(0.35, 0.0)), noise2(wave) - noise2(wave + vec2(0.0, 0.35)));

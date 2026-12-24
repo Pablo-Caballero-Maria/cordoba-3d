@@ -7,11 +7,13 @@ import { Color, Group, Matrix4, Quaternion, Vector3, type MeshStandardMaterial }
 
 import { TILE_SIZE, UNIT } from "@/lib/world/constants";
 import { FRONT } from "@/lib/world/fronts";
-import { Bay, bayKind, holeOf, luck, PARAPET, wallSeed, type Wall } from "@/lib/world/openings";
+import { Extra, Hang, readItems, type Item } from "@/lib/world/measures";
+import { Bay, bayKind, holeOf, layoutOf, luck, PARAPET, wallSeed, type Wall } from "@/lib/world/openings";
 import { Path } from "@/lib/world/path";
 import { Cover, Face, Material, Style, Trait } from "@/lib/world/styles";
 import { LOOK } from "@/lib/world/tile";
 import { Flock } from "../flock";
+import { painted } from "../materials/paint";
 import type { SharedUniforms } from "../materials/shared";
 import type { Hideable } from "../occlusion";
 import { distanceToTile, type TileView, type World } from "../world";
@@ -38,6 +40,8 @@ interface Front extends Wall {
   cover: number;
   /** The line it follows if it is curved, in metres from its tile's corner. */
   path?: Path;
+  /** What its photograph shows, if it has been measured. */
+  measured?: { openings: Item[]; hangs: Item[] };
 }
 
 export class Fronts {
@@ -138,8 +142,8 @@ export class Fronts {
   }
 
   private dress(view: TileView, focus: Vector3): void {
-    const { frontPlan, frontLevel, frontHead, frontOwner, doorHead, signHead, bendPlan, bendStart } =
-      view.data.fronts;
+    const { frontPlan, frontLevel, frontHead, frontOwner, frontMeasure } = view.data.fronts;
+    const { doorHead, signHead, bendPlan, bendStart } = view.data.fronts;
     const [ox, oz] = [view.col * TILE_SIZE, view.row * TILE_SIZE];
     const doors = new Map<number, Set<number>>();
     const shops = new Map<number, Set<number>>();
@@ -164,6 +168,7 @@ export class Fronts {
       const height = top - ground;
       const flat = cover === Cover.Terrace || cover === Cover.ClayTerrace;
       const owner = frontOwner[i];
+      const [first, openings, hangs] = frontMeasure.subarray(i * FRONT.measure, (i + 1) * FRONT.measure);
       this.dressWall(
         {
           view,
@@ -184,6 +189,13 @@ export class Fronts {
           face: Face.Street,
           bays,
           path,
+          measured:
+            first < 0
+              ? undefined
+              : {
+                  openings: readItems(view.data.measures, first, openings, false),
+                  hangs: readItems(view.data.measures, first + openings, hangs, true),
+                },
         },
         doors.get(i),
         shops.get(i),
@@ -196,7 +208,9 @@ export class Fronts {
       return;
     const look = front.view.data.looks.subarray(front.owner * LOOK, (front.owner + 1) * LOOK);
     const tone = (at: number, gain = 1) =>
-      this.colour.setRGB(look[at] / 255, look[at + 1] / 255, look[at + 2] / 255, "srgb").multiplyScalar(gain);
+      painted(
+        this.colour.setRGB(look[at] / 255, look[at + 1] / 255, look[at + 2] / 255, "srgb"),
+      ).multiplyScalar(gain);
     const [traits, terraces, material] = [look[15], look[11], look[3]];
     const { length, bays, floors, body, height, low } = front;
     const old =
@@ -224,13 +238,18 @@ export class Fronts {
     if (old && length > 6 && chance(22) < 0.4 && low < 1)
       this.hang("lantern", front, (chance(23) - 0.5) * (length - 2), Math.min(3.6, height - 0.7), [1, 1, 1]);
 
+    if (front.measured) {
+      this.dressMeasured(front, front.measured, tone, old);
+      return;
+    }
     const storey = body / floors;
     const cell = length / Math.max(bays, 1);
+    const layout = layoutOf(front.style, front.view.data.looks, front.owner);
     for (let level = 0; level < floors; level++) {
       if (level * storey + 0.4 < low) continue;
       for (let col = 0; col < bays; col++) {
         const kind = bayKind(front, traits, terraces, col, level, !!doors?.has(col), !!shops?.has(col));
-        const [width, tall, sill] = holeOf(kind, front.style, storey, cell);
+        const [width, tall, sill] = holeOf(kind, front.style, layout, storey, cell);
         if (kind === Bay.None || width < 0.35 || tall < 0.4) continue;
         const [along, foot] = [(col + 0.5 - bays / 2) * cell, level * storey + sill];
         const luckOf = (turn: number) => luck(front.seed, col, level, turn);
@@ -245,7 +264,7 @@ export class Fronts {
         } else if (kind === Bay.Shop) {
           if (luckOf(6) < 0.3)
             this.hang("awning", front, along, foot + tall + 0.1, [width, 1, 1.3], this.cloth(luckOf(7)));
-        } else if (level === 0 && traits & Trait.Grilles) {
+        } else if (level === 0 ? traits & Trait.Grilles : luckOf(4) < (layout.barred ?? 0)) {
           this.hang("grille", front, along, foot - 0.06, [width + 0.12, tall + 0.12, 1]);
           if (old && luckOf(5) < 0.12) this.flowers(front, along, foot, width, luckOf, 0.16);
         }
@@ -254,6 +273,43 @@ export class Fronts {
           this.hang("conditioner", front, along + width / 2 + 0.55, foot + 0.1, [1, 1, 1]);
       }
     }
+  }
+
+  /** Hangs from a wall what its photograph shows, where it shows it. */
+  private dressMeasured(
+    front: Front,
+    { openings, hangs }: { openings: Item[]; hangs: Item[] },
+    tone: (at: number, gain?: number) => Color,
+    old: boolean,
+  ): void {
+    const middle = ({ left, right }: Item) => (left + right) / 2 - front.length / 2;
+    const paint = ({ colour: [red, green, blue] }: Item) =>
+      painted(this.colour.setRGB(red / 255, green / 255, blue / 255, "srgb"));
+    openings.forEach((item, i) => {
+      const [along, width, tall] = [middle(item), item.right - item.left, item.high - item.low];
+      const luckOf = (turn: number) => luck(front.seed, i, 0, turn);
+      if (item.kind === Bay.Door) this.hang("doorstep", front, along, 0.03, [width + 0.3, 1, 1]);
+      if (!(item.extra & Extra.Bars)) return;
+      this.hang("grille", front, along, item.low - 0.06, [width + 0.12, tall + 0.12, 1]);
+      if (old && item.low > 2.4 && luckOf(5) < 0.14)
+        this.flowers(front, along, item.low, width, luckOf, 0.16);
+    });
+    hangs.forEach((item, i) => {
+      const [along, width, tall] = [middle(item), item.right - item.left, item.high - item.low];
+      const luckOf = (turn: number) => luck(front.seed, i, 1, turn);
+      if (item.kind === Hang.Awning) {
+        this.hang("awning", front, along, item.high, [width, tall / 0.84, item.amount / 0.8], paint(item));
+        return;
+      }
+      const depth = item.amount / 0.58;
+      if (item.kind === Hang.Iron) {
+        this.hang("balcony", front, along, item.low + 0.12, [width, 1, depth], tone(0, 0.9));
+        if (old && luckOf(5) < 0.3)
+          this.flowers(front, along, item.low + 0.12, width - 0.5, luckOf, item.amount - 0.1);
+      } else if (item.kind === Hang.Solid)
+        this.hang("parapet", front, along, item.low + 0.12, [width, tall, depth], paint(item));
+      else this.hang("bay", front, along, item.low, [width, tall, depth], tone(0, 0.95));
+    });
   }
 
   /** A row of geraniums. */
@@ -351,7 +407,9 @@ const CLOTHS = ["#3f6b4d", "#c89a5c", "#9c4336", "#d9cfb8", "#35506e", "#e8dfc9"
 /** Every piece: its shape, how many copies fit and whether it casts a shadow. */
 const COPIES = {
   balcony: [pieces.balcony, 2600, true],
-  grille: [pieces.grille, 2200, true],
+  parapet: [pieces.parapet, 900, true],
+  bay: [pieces.bay, 300, true],
+  grille: [pieces.grille, 3400, true],
   awning: [pieces.awning, 700, true],
   conditioner: [pieces.conditioner, 500, true],
   pot: [pieces.pot, 1500, true],

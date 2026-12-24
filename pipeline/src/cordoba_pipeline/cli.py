@@ -18,17 +18,22 @@ from scipy import ndimage
 from . import (
     addresses,
     buildings,
+    canopies,
     cartography,
     catastro,
     download,
+    elevations,
     facades,
+    floor,
     fronts,
     grids,
     ground,
     imagery,
     landmarks,
+    measures,
     network,
     osm,
+    overhead,
     places,
     props,
     sunlight,
@@ -120,7 +125,8 @@ def _write_tile(tile: tuple[int, int]) -> int:
         **tiles.props(frame, w["props"].get(tile, [])),
     }
     doors, signs = tiles.openings(w["volumes"].get(tile, []), names)
-    data = tiles.pack({**arrays, **doors}, {"owners": owners, "names": names, "signs": signs})
+    seen = tiles.measures(w["volumes"].get(tile, []))
+    data = tiles.pack({**arrays, **doors, **seen}, {"owners": owners, "names": names, "signs": signs})
     return tiles.write(OUT / "tiles" / f"{tile[0]}_{tile[1]}.bin", data)
 
 
@@ -160,10 +166,12 @@ def build(with_photos: bool = True) -> None:
     outlines = {a.id: a.shape for a in city_map.areas}
     square, castle = (outlines[landmarks.OUTLINED[name]] for name in ("corredera", "alcazar"))
     porticoes = buildings.arcade(city.volumes, square)
-    footprints = [v.polygon for v in city.volumes]
-    say(f"{len(city.volumes)} volumes, {sum(v.roof is not None for v in city.volumes)} pitched roofs")
-
     streets, painted = ground.streets(city_map), ground.areas(city_map, cadastre)
+    say(f"{len(city.volumes)} volumes, {sum(v.roof is not None for v in city.volumes)} pitched roofs")
+    covers = canopies.add(city, heights, streets, painted, handmade, every)
+    footprints = [v.polygon for v in city.volumes]
+    say(f"{covers} roofs that no map has")
+
     photographed = facades.dress(city, facades.load(), castle)
     say(f"{photographed} buildings as their photographs show")
     fronts.look_at_walls(city.volumes, streets, painted)
@@ -171,6 +179,7 @@ def build(with_photos: bool = True) -> None:
     portals = walls.add_portals(addresses.load(), streets)
     signs = walls.add_signs(city_map)
     say(f"{portals} portals and {signs} signs")
+    measured = measures.dress(city, elevations.load(), say)
     towers = [
         piece
         for piece in shapely.get_parts(shapely.union_all([handmade.buffer(2), landmarks.gates(city_map)]))
@@ -178,8 +187,11 @@ def build(with_photos: bool = True) -> None:
     ]
     solid = [*footprints, *towers]
     wood = trees.find(city_map, heights, footprint_mask(heights.vegetation, solid), river, every, solid)
-    furniture = props.every(city_map, streets, painted, footprints, wood.others)
+    furniture = props.every(city_map, streets, painted, footprints, wood.others, overhead.load())
     say(f"{len(streets)} streets, {len(wood.x)} trees, {len(furniture)} props")
+    if with_photos:
+        bare = floor.prepare(heights.survey, floor.plan(streets, painted, footprints), every)
+        say(f"{bare} aerial pictures with their ground bare")
 
     by_tile: dict = defaultdict(list)
     for volume in city.volumes:
@@ -213,8 +225,8 @@ def build(with_photos: bool = True) -> None:
     tiles.write(OUT / "walk.bin", tiles.network(network.build(streets, network.WALKABLE, on_foot=True)))
     tiles.write(OUT / "landscape.bin", landscape(heights))
     counts = {
-        "buildings": len(city.owners), "volumes": len(city.volumes), "photographed": photographed,
-        "portals": portals, "signs": signs, "trees": len(wood.x), "places": len(found),
+        "buildings": len(city.owners) - covers, "volumes": len(city.volumes), "photographed": photographed,
+        "measured": measured, "portals": portals, "signs": signs, "trees": len(wood.x), "places": len(found),
     }  # fmt: skip
     tiles.write(OUT / "world.json", manifest(every, counts))
     say(f"{len(found)} places")

@@ -102,7 +102,7 @@ def crowns(vegetation: Grid, blocked: np.ndarray) -> tuple[np.ndarray, np.ndarra
 def _apart(points: np.ndarray, height: np.ndarray) -> np.ndarray:
     """Which tops are trees and not another branch of a taller neighbour: the taller, the wider its crown."""
     tree = spatial.KDTree(points)
-    reach = np.maximum(1.4, 0.7 + 0.17 * height)
+    reach = np.maximum(2.0, 0.7 + 0.17 * height)
     kept = np.ones(len(points), dtype=bool)
     for i in np.argsort(-height):
         if kept[i]:
@@ -115,8 +115,8 @@ def measure_crowns(tall: np.ndarray, blocked: np.ndarray, cell: float = CELL) ->
     """The trees in a raster of plant heights above the ground (0 where there are none): one row each with its
     column, its row (in cells), its height and the width of its crown."""
     tall = np.where(tall > 45, 0, tall)
-    # The laser goes through the leaves: small holes belong to the crown around them.
-    filled = np.where(tall > 0, tall, ndimage.median_filter(ndimage.maximum_filter(tall, 3), 3))
+    # The laser goes through the leaves: small holes belong to the crown around them, but not what is beyond its edge.
+    filled = np.where(tall > 0, tall, ndimage.grey_closing(tall, 3))
     smooth = ndimage.gaussian_filter(filled, 1.2)
     peaks = (smooth == ndimage.maximum_filter(smooth, size=5)) & (smooth > 1.4) & ~blocked
     rows, cols = np.nonzero(peaks)

@@ -64,8 +64,8 @@ export function SettingsPanel() {
           name="Suelo"
           value={settings.ground}
           options={[
-            ["map", "Dibujado"],
-            ["photo", "Foto aérea"],
+            ["real", "Real"],
+            ["drawn", "Dibujado"],
           ]}
           onChange={(ground) => settings.set({ ground })}
         />

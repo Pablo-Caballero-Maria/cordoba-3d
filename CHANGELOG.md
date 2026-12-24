@@ -4,7 +4,31 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones,
 [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [1.3.0] - 2026-12-24
+
+### Añadido
+
+- Fachadas medidas en su fotografía: cada ventana, puerta, cochera, balcón, cierro y toldo donde está y del tamaño que
+  tiene, y los zócalos y las franjas de pintura a su altura.
+- Petos macizos y balcones acristalados, además de los de hierro, y puertas de cochera.
+- Los coches aparcados que se ven en la foto aérea, donde estaban y de su color.
+- Las cubiertas que no están en el Catastro: marquesinas de la estación, toldos de la feria, naves y patios cubiertos.
+
+### Cambiado
+
+- La foto aérea del suelo y los tejados tiene 15 cm de detalle, en vez de 25.
+- El suelo es la foto aérea de verdad, sin los coches, los árboles ni las sombras que había ese día. El dibujado sigue
+  en los ajustes.
+- Las fachadas sin medir llevan ventanas del tamaño y a la distancia de las que se vieron en su foto o en la de al lado.
+- Los colores se ven como en una fotografía: la cal es blanca a mediodía, y dorada solo al amanecer y al atardecer.
+- Los árboles tienen el verde de verdad, y la copa que midió el láser: antes salía casi un metro más ancha y tapaba las
+  fachadas.
+
+### Corregido
+
+- Faltaban edificios enteros, o parte de ellos: los de planta complicada se perdían al colocar su tejado.
+- Los patios ya no tienen tejadillos casi verticales: eran muros y escalones.
+- Algunas casas blancas salían azules o lilas, del color del cielo que las iluminaba en su foto.
 
 ## [1.2.0] - 2026-12-23
 
@@ -83,7 +107,7 @@ Todos los cambios notables de este proyecto se anotan aquí. El formato sigue
 - Cuentas opcionales (usuario y contraseña) para llevar la partida a varios dispositivos.
 - Pipeline en Python que descarga las fuentes abiertas y escribe el mundo.
 
-[Sin publicar]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.2.0...HEAD
+[1.3.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Pablo-Caballero-Maria/cordoba-3d/compare/v1.0.0...v1.1.0

@@ -1,7 +1,8 @@
 /** The façades of a tile: which windows are doors and shops, and what the engine models near the player. */
 import { UNIT } from "./constants";
 import { NO_BAY, type Grid } from "./mesh";
-import { bayCount } from "./openings";
+import { PAINT, patchwork, readMeasures, type Item, type Measure, type Strip } from "./measures";
+import { Bay, bayCount, layoutOf } from "./openings";
 import { Face } from "./styles";
 import type { Tile } from "./tile";
 import { Path } from "./path";
@@ -16,6 +17,9 @@ export interface FrontArrays {
   frontHead: Uint8Array;
   /** Owner in the tile. */
   frontOwner: Uint16Array;
+  /** For the walls that have been measured, the record of their first opening (./measures.ts), how many they have and
+   *  how many things hang from them; -1 for the rest. */
+  frontMeasure: Int32Array;
   /** The corners of the curved walls (x and z), and where each wall's start in them: none if it is straight. */
   bendPlan: Int16Array;
   bendStart: Uint32Array;
@@ -28,11 +32,13 @@ export interface FrontArrays {
 }
 
 /** Numbers per wall, door or sign in each array. */
-export const FRONT = { level: 3, head: 6, doorHead: 4, signSpot: 5, signHead: 4 } as const;
+export const FRONT = { level: 3, head: 6, measure: 3, doorHead: 4, signSpot: 5, signHead: 4 } as const;
 
 interface Mark {
   index: number;
   bay: number;
+  /** Metres from the start of the wall. */
+  along: number;
 }
 
 /** What hangs on every wall, by the number of its first corner. */
@@ -44,8 +50,8 @@ export class Marks {
     const file = (into: Map<number, Mark[]>, corners: Uint32Array) =>
       corners.forEach((corner, index) => {
         const list = into.get(corner);
-        if (list) list.push({ index, bay: 0 });
-        else into.set(corner, [{ index, bay: 0 }]);
+        if (list) list.push({ index, bay: 0, along: 0 });
+        else into.set(corner, [{ index, bay: 0, along: 0 }]);
       });
     file(this.doors, tile.doorCorner);
     file(this.shops, tile.signCorner);
@@ -76,12 +82,43 @@ export class Marks {
           bay = free ?? bay;
         }
         taken.add(bay);
-        placed.push({ index, bay });
+        placed.push({ index, bay, along: (bay + 0.5) * cell });
       }
       return placed;
     };
     const doors = settle(this.doors, this.tile.doorAt, true);
     return { doors, shops: settle(this.shops, this.tile.signAt, false) };
+  }
+
+  /** The doors and signs of a wall that has been measured: each portal goes to the nearest door that was seen. */
+  onMeasured(corner: number, openings: readonly Item[]): { doors: Mark[]; shops: Mark[] } {
+    const ground = openings.filter(({ low }) => low < 1.2);
+    const doors = ground.filter(({ kind }) => kind === Bay.Door || kind === Bay.Garage);
+    const free = new Set(doors);
+    const middle = ({ left, right }: Item) => (left + right) / 2;
+    const nearest = (items: Iterable<Item>, along: number, reach: number): Item | undefined => {
+      const found = [...items].sort((a, b) => Math.abs(middle(a) - along) - Math.abs(middle(b) - along))[0];
+      return found && Math.abs(middle(found) - along) < reach ? found : undefined;
+    };
+    const at = (index: number, along: number): Mark => ({ index, bay: 0, along });
+    return {
+      doors: (this.doors.get(corner) ?? []).flatMap(({ index }) => {
+        const along = this.tile.doorAt[index] * UNIT;
+        // A portal without a number is only a guess of where the door may be.
+        const door = nearest(free, along, this.tile.doorNumber[index] ? 7 : Infinity);
+        if (door) free.delete(door);
+        return door ? [at(index, middle(door))] : doors.length ? [] : [at(index, along)];
+      }),
+      shops: (this.shops.get(corner) ?? []).map(({ index }) => {
+        const along = this.tile.signAt[index] * UNIT;
+        const shop = nearest(
+          ground.filter(({ kind }) => kind === Bay.Shop || kind === Bay.Garage),
+          along,
+          4,
+        );
+        return at(index, shop ? middle(shop) : along);
+      }),
+    };
   }
 }
 
@@ -131,10 +168,12 @@ export interface FrontWall {
 /** Collects the walls that look at a street and gives each one its pieces. */
 export class FrontBuilder {
   private readonly marks: Marks;
+  private readonly measures: Map<number, Measure>;
   private readonly plan: number[] = [];
   private readonly level: number[] = [];
   private readonly head: number[] = [];
   private readonly owner: number[] = [];
+  private readonly measure: number[] = [];
   private readonly bendPlan: number[] = [];
   private readonly bendStart: number[] = [0];
   private readonly doorSpot: number[] = [];
@@ -144,6 +183,29 @@ export class FrontBuilder {
 
   constructor(private readonly tile: Tile) {
     this.marks = new Marks(tile);
+    this.measures = readMeasures(tile);
+  }
+
+  /** The record of the bands of paint of a wall, or -1. */
+  paintOf(corner: number): number {
+    return this.measures.get(corner)?.paint ?? -1;
+  }
+
+  /** The strips of a straight wall that has been measured, or nothing if it hasn't. */
+  addMeasured(wall: FrontWall): Strip[] | null {
+    const measure = this.measures.get(wall.corner);
+    if (!measure?.openings) return null;
+    const [ax, az, bx, bz] = wall.ends;
+    const path = new Path([
+      [ax, az],
+      [bx, bz],
+    ]);
+    const [bottom, top, ground] = wall.levels;
+    if (wall.face === Face.Street) {
+      const { doors, shops } = this.marks.onMeasured(wall.corner, measure.openings);
+      this.register([wall], path, 0, doors, shops, measure);
+    }
+    return patchwork(path.length * UNIT, (bottom - ground) * UNIT, (top - ground) * UNIT, measure);
   }
 
   /** The pieces of a straight wall. */
@@ -159,7 +221,7 @@ export class FrontBuilder {
       [edges[edges.length - 1].ends[2], edges[edges.length - 1].ends[3]] as const,
     ]);
     const length = path.length * UNIT;
-    const bays = bayCount(wall.look[0], length, wall.face);
+    const bays = bayCount(layoutOf(wall.look[0], this.tile.ownerLook, wall.owner), length, wall.face);
     const corners = edges.map(({ corner }, i) => [corner, path.before[i] * UNIT] as const);
     const { doors, shops } = bays ? this.marks.on(corners, length, bays) : { doors: [], shops: [] };
     const all = pieces(
@@ -189,6 +251,7 @@ export class FrontBuilder {
     bays: number,
     doors: readonly Mark[],
     shops: readonly Mark[],
+    measure?: Measure,
   ): void {
     const [wall] = edges;
     const length = path.length * UNIT;
@@ -199,19 +262,21 @@ export class FrontBuilder {
     this.level.push(bottom, top, ground);
     this.head.push(...wall.look, wall.cover, bays, bottom > ground + 10 ? 1 : 0);
     this.owner.push(wall.owner);
+    const count = measure?.openings?.length ?? 0;
+    this.measure.push(measure ? measure.paint + PAINT : -1, count, measure?.hangs.length ?? 0);
     if (edges.length > 1)
       this.bendPlan.push(...edges.flatMap(({ ends }) => ends.slice(0, 2)), last[2], last[3]);
     this.bendStart.push(this.bendPlan.length / 2);
-    const spot = (bay: number) => {
-      const { x, z, dx, dz } = path.at(((bay + 0.5) / bays) * path.length);
+    const spot = (along: number) => {
+      const { x, z, dx, dz } = path.at(along / UNIT);
       return [x * UNIT, ground * UNIT, z * UNIT, Math.atan2(-dz, dx)];
     };
-    for (const { index: door, bay } of doors) {
-      this.doorSpot.push(...spot(bay));
+    for (const { index: door, bay, along } of doors) {
+      this.doorSpot.push(...spot(along));
       this.doorHead.push(index, bay, this.tile.doorNumber[door], this.tile.doorStreet[door]);
     }
-    for (const { index: sign, bay } of shops) {
-      this.signSpot.push(...spot(bay), length / bays);
+    for (const { index: sign, bay, along } of shops) {
+      this.signSpot.push(...spot(along), bays ? length / bays : 4);
       this.signHead.push(index, bay, this.tile.signTrade[sign], sign);
     }
   }
@@ -222,6 +287,7 @@ export class FrontBuilder {
       frontLevel: Int16Array.from(this.level),
       frontHead: Uint8Array.from(this.head),
       frontOwner: Uint16Array.from(this.owner),
+      frontMeasure: Int32Array.from(this.measure),
       bendPlan: Int16Array.from(this.bendPlan),
       bendStart: Uint32Array.from(this.bendStart),
       doorSpot: Float32Array.from(this.doorSpot),

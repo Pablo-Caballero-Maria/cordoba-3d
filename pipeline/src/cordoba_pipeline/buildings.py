@@ -81,6 +81,8 @@ class Volume:
     faces: list[np.ndarray] = field(default_factory=list)
     doors: list = field(default_factory=list)
     signs: list = field(default_factory=list)
+    # What the photographs show of its walls (measures.py).
+    measures: list = field(default_factory=list)
     roof: roofs.Roof | None = None
     shape: str = ""
     rise: float = 0.0
@@ -234,15 +236,19 @@ def _seed(text: str) -> int:
 
 # The third coverage was flown in 2024: what was built later is not in it.
 FLOWN = 2024
+# Tiles slide off anything steeper. In a small piece it is the wall next to it, or half of a step, seen by the laser.
+STEEPEST = 0.7
 
 
 def _level_blocks(standing: list[planes.Plane], tiled: Callable[[shapely.Polygon], bool]) -> None:
-    """Flattens the false slopes on top of blocks: aerials, parapets, machines and stepped terraces.
+    """Flattens the false slopes: aerials, parapets, machines and stepped terraces on top of blocks, and walls and steps
+    in the yards.
 
     `tiled` says whether a piece of roof has the colour of tiles in the photo.
     """
     for plane in standing:
-        if not plane.is_flat and plane.overshoot > (1 if plane.polygon.area < 40 else 2):
+        steep = plane.polygon.area < 30 and plane.slope > STEEPEST
+        if not plane.is_flat and (steep or plane.overshoot > (1 if plane.polygon.area < 40 else 2)):
             plane.flatten()
     high = [plane for plane in standing if float(np.median(plane.samples.z)) > 10]
     area = sum(plane.polygon.area for plane in high)
@@ -294,34 +300,38 @@ def surveyed(
         level = float(np.average([p.c for p in group], weights=[p.polygon.area for p in group]))
         eaves = level if flat else max(min(p.eaves for p in group), 1.5)
         roof = None if flat else planes.mesh(outline, group, eaves)
-        # Moving a footprint rounds its corners: what was a very narrow neck may now cross itself.
+        # Moving a footprint rounds its corners: a very narrow neck may now cross itself, and then it is cut there.
         moved = affinity.translate(outline, x0, y0)
-        if not moved.is_valid:
-            continue
+        whole = [moved] if moved.is_valid else [planes.solid(p) for p in polygons(shapely.make_valid(moved))]
+        whole.sort(key=lambda piece: -piece.area)
         if roof is not None:
             roof.points[:, :2] += (x0, y0)
         middle = level if flat else float(np.median(np.concatenate([p.samples.z for p in group])))
         count = storeys(floors, middle, owner.use)
         style = choose_style(owner, count, polygon.area, old)
-        colour = photo.roof(moved)
-        corners = np.asarray(moved.exterior.coords)
-        lowest = float(heights.terrain.sample(corners[:, 0], corners[:, 1]).min())
-        volumes.append(
-            Volume(
-                polygon=moved,
-                owner=index,
-                ground=ground,
-                base=min(lowest, ground) - 0.4,
-                top=ground + eaves,
-                floors=count,
-                style=style,
-                cover=measured_cover(colour, style, outline.area, not flat),
-                tint=(int(colour[0]), int(colour[1]), int(colour[2])),
-                seed=_seed(owner.ref) & 0xFF,
-                pitched=not flat,
-                roof=roof,
+        for piece in whole:
+            if piece.area < 1.5:
+                continue
+            colour = photo.roof(piece)
+            corners = np.asarray(piece.exterior.coords)
+            lowest = float(heights.terrain.sample(corners[:, 0], corners[:, 1]).min())
+            volumes.append(
+                Volume(
+                    polygon=piece,
+                    owner=index,
+                    ground=ground,
+                    base=min(lowest, ground) - 0.4,
+                    top=ground + eaves,
+                    floors=count,
+                    style=style,
+                    cover=measured_cover(colour, style, outline.area, not flat),
+                    tint=(int(colour[0]), int(colour[1]), int(colour[2])),
+                    seed=_seed(owner.ref) & 0xFF,
+                    # The largest carries the roof of them all.
+                    pitched=not flat and piece is whole[0],
+                    roof=roof if piece is whole[0] else None,
+                )
             )
-        )
     return volumes
 
 

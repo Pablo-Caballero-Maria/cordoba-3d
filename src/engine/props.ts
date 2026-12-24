@@ -11,7 +11,6 @@ import {
 } from "three";
 
 import { TILE_SIZE } from "@/lib/world/constants";
-import { hash } from "@/lib/world/geometry";
 import { Prop } from "@/lib/world/styles";
 import type { Transit } from "@/lib/game/transit";
 import type { Collision } from "./collision";
@@ -282,11 +281,9 @@ export class Props {
         const kind = kinds[i * 3];
         if (kind === Prop.Crossing) continue;
         const variant = kinds[i * 3 + 2];
-        // Mostly small cars, some tall ones and a few vans.
-        const luck = hash(variant * 3.7 + i);
         const [x, z] = [spots[i * 4] + ox, spots[i * 4 + 2] + oz];
         const far = Math.hypot(x - focus.x, z - focus.z, focus.y - spots[i * 4 + 1]) > FAR_VEHICLE + STEP;
-        const body = (far ? FAR_CARS : CARS) + (luck < 0.58 ? 0 : luck < 0.9 ? 1 : 2);
+        const body = (far ? FAR_CARS : CARS) + Math.min(Math.floor(variant / PAINTS.length), 2);
         this.put(kind === Prop.Car ? body : kind, x, spots[i * 4 + 1], z, spots[i * 4 + 3], focus, variant);
       }
     }
@@ -309,7 +306,7 @@ export class Props {
     const pool = this.flocks.get(kind);
     if (!pool || Math.hypot(x - focus.x, z - focus.z) > pool.reach) return;
     MATRIX.compose(SPOT.set(x, y, z), TURN.setFromAxisAngle(UP, angle), ONE);
-    if (kind >= CARS) this.colour.set(PAINTS[Math.floor(hash(variant * 1.9 + 5) * PAINTS.length)]);
+    if (kind >= CARS) this.colour.set(PAINTS[variant % PAINTS.length]);
     else if (kind === Prop.Container || kind === Prop.Bin) this.colour.set(BINS[variant] ?? BINS[0]);
     else if (kind === Prop.Parasol) this.colour.set(PARASOLS[variant % PARASOLS.length]);
     else this.colour.set("#ffffff");

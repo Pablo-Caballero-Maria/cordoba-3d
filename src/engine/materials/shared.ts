@@ -18,7 +18,6 @@ export interface SharedUniforms extends Record<string, IUniform> {
   /** Where the camera's target is, for what changes near it. */
   uFocus: IUniform<Vector3>;
   /** 1 when roofs and ground show the aerial photo. */
-  uPhoto: IUniform<number>;
   uSkyColour: IUniform<Color>;
   /** How lit every street of the city is at night, and the rectangle of that picture: x, z, width, depth. */
   uLights: IUniform<Texture | null>;
@@ -41,7 +40,6 @@ export const createShared = (): SharedUniforms => ({
   uWet: { value: 0 },
   uWind: { value: 0.35 },
   uFocus: { value: new Vector3() },
-  uPhoto: { value: 0 },
   uSkyColour: { value: new Color("#9cc4ea") },
   uLights: { value: null },
   uLightsBox: { value: new Vector4(0, 0, 1, 1) },

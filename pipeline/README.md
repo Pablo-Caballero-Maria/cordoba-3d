@@ -36,12 +36,18 @@ se deducen del año, el uso y la foto aérea.
 ```bash
 uv run cordoba-photos                  # las fotos del Catastro, del centro hacia fuera
 uv sync --group vision                 # los modelos (varios GB)
-uv run cordoba-facades                 # los lee: unas 5 fotos por segundo
+uv run cordoba-facades                 # lee colores y materiales: unas 5 fotos por segundo
+uv run cordoba-elevations              # sitúa cada foto y mide sus huecos: unas 3 horas en total
+uv run cordoba-cars                    # busca los coches de la foto aérea: media hora
 uv run cordoba-pipeline --no-download  # y viste la ciudad
 ```
 
 El Catastro limita las peticiones por hora. `cordoba-photos` hace una cada segundo y medio y para en cuanto el servicio
 dice que no: espera una hora y vuelve a lanzarlo, que sigue donde estaba. **No lo aceleres ni lances varios a la vez.**
+
+`cordoba-elevations` guarda lo que lleva hecho y sigue donde se quedó. Sus pasos usan toda la gráfica (hacen falta 6 GB
+libres). Para repetir uno, borra su resultado de `.cache/work`: `segments/`, `anchors.pickle` o `elevations.jsonl`; y
+`walls.pickle` si cambian los edificios.
 
 `cordoba-materials` y `cordoba-foliage` rehacen `public/materials`. Solo hacen falta si se cambian.
 
@@ -55,9 +61,13 @@ dice que no: espera una hora y vuelve a lanzarlo, que sigue donde estaba. **No l
 | `catastro.py`, `osm.py`, `grids.py` | Leen el Catastro, OpenStreetMap y los modelos de alturas |
 | `lidar.py`, `planes.py` | El LiDAR en celdas de medio metro y los planos de cada tejado |
 | `sunlight.py` | Quita la bruma y las sombras de la foto aérea |
+| `overhead.py`, `floor.py` | Los coches que se ven en ella, y el suelo sin ellos ni los árboles |
 | `buildings.py`, `roofs.py` | Volúmenes de los edificios y tejados inclinados |
+| `canopies.py` | Las cubiertas y naves que vio el láser y no están en el Catastro |
 | `addresses.py`, `fronts.py` | Los portales, los carteles y a qué da cada muro |
 | `photos.py`, `facades.py`, `looks.py` | Las fotos de las fachadas, lo que se lee en ellas y el aspecto de cada edificio |
+| `scenes.py`, `camera.py`, `anchor.py` | Qué es cada punto de una foto, hacia dónde mira la cámara y dónde estaba |
+| `elevations.py`, `measures.py` | Los huecos de cada fachada, en metros, y el muro al que va cada uno |
 | `materials.py`, `foliage.py` | Las texturas de los materiales y las hojas |
 | `ground.py`, `network.py` | El suelo pintado y los grafos de calles |
 | `trees.py`, `props.py` | Árboles y mobiliario urbano |

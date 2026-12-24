@@ -4,6 +4,7 @@ portals, where the cadastre says they are, and the shops of OpenStreetMap, with 
 from __future__ import annotations
 
 import multiprocessing
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from enum import IntEnum
@@ -92,10 +93,19 @@ def edges(volumes: list[Volume], which: list[int]) -> Edges:
     return Edges(table[:, 0], table[:, 1], table[:, 2], np.concatenate(starts), np.concatenate(ends))
 
 
-def _nearest_hit(tree: shapely.STRtree, shapes: np.ndarray, rays: np.ndarray, eyes: np.ndarray) -> np.ndarray:
-    """How far each ray goes until it touches one of the shapes."""
+def _nearest_hit(
+    tree: shapely.STRtree,
+    shapes: np.ndarray,
+    rays: np.ndarray,
+    eyes: np.ndarray,
+    passes: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
+) -> np.ndarray:
+    """How far each ray goes until it touches one of the shapes. `passes` says which rays go under which shapes."""
     away = np.full(len(rays), np.inf)
     ray, shape = tree.query(rays, predicate="intersects")
+    if passes is not None:
+        stops = ~passes(ray, shape)
+        ray, shape = ray[stops], shape[stops]
     if len(ray):
         touched = shapely.intersection(rays[ray], shapes[shape])
         np.minimum.at(away, ray, shapely.distance(eyes[ray], touched))
@@ -110,7 +120,8 @@ def classify(volumes: list[Volume], which: list[int], ways: list[shapely.LineStr
     prints = np.array([v.polygon for v in volumes])
     owners = np.array([v.owner for v in volumes])
     tops = np.array([v.top for v in volumes])
-    floating = np.array([v.floating for v in volumes])
+    # A roof on posts in front of a house doesn't hide it.
+    floating = np.array([v.floating or v.polygon.area < 1 for v in volumes])
     solid = shapely.STRtree(prints)
     middle, outward = walls.middle, walls.outward
 
@@ -123,7 +134,12 @@ def classify(volumes: list[Volume], which: list[int], ways: list[shapely.LineStr
 
     eyes = shapely.points(middle + outward * 0.4)
     rays = shapely.linestrings(np.stack([middle + outward * 0.4, middle + outward * SIGHT], axis=1))
-    wall = _nearest_hit(solid, prints, rays, eyes)
+
+    def under(ray: np.ndarray, shape: np.ndarray) -> np.ndarray:
+        # Under its own roof a wall is indoors, like those of the hall of the Mezquita.
+        return floating[shape] & (owners[shape] != owners[walls.volume[ray]])
+
+    wall = _nearest_hit(solid, prints, rays, eyes, under)
     lines = np.array(ways, dtype=object)
     street = _nearest_hit(shapely.STRtree(lines), lines, rays, eyes) if len(lines) else np.full(len(rays), np.inf)
     public = np.zeros(len(rays), dtype=bool)

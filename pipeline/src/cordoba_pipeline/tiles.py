@@ -20,6 +20,7 @@ from .config import TILE, tile_box, to_local
 from .grids import Heights
 from .ground import Area, Bridge, Fence, Street
 from .looks import usual
+from .measures import MOST_BANDS, Hung, Opened
 from .network import Network
 from .osm import polygons
 from .props import Prop
@@ -194,6 +195,44 @@ def openings(members: list[Volume], names: list[str]) -> tuple[dict[str, np.ndar
         "signAt": sign[:, 1].astype(np.uint16),
         "signTrade": sign[:, 2].astype(np.uint8),
     }, texts
+
+
+def measures(members: list[Volume]) -> dict[str, np.ndarray]:
+    """What the photographs show of every wall, in records that go as they are to the graphics card
+    (src/lib/world/measures.ts reads them): the bands of paint of a wall, 48 bytes, and then its openings and what hangs
+    from it, 16 bytes each."""
+    corners, counts, records = [], [], bytearray()
+    first = 0
+
+    def spot(one: Opened | Hung) -> bytes:
+        centimetres = (one.left, max(one.low, 0), one.right - one.left, one.high - one.low)
+        return np.round(np.array(centimetres) * 100).astype("<u2").tobytes()
+
+    for volume in members:
+        starts = []
+        for ring in (volume.polygon.exterior, *volume.polygon.interiors):
+            starts.append(first)
+            first += len(ring.coords) - 1
+        for wall in volume.measures:
+            openings = wall.openings or []
+            corners.append(starts[wall.ring] + wall.corner)
+            # One more than there are, so that 0 means that nobody has seen them.
+            counts.append((0 if wall.openings is None else len(openings) + 1, len(wall.hangs)))
+            stripes = wall.bands[:MOST_BANDS]
+            for band in stripes:
+                records += bytes([*band.colour, band.material])
+            records += bytes(4 * (MOST_BANDS - len(stripes)))
+            tops = [round(min(band.top, 600) * 100) for band in stripes] + [0] * (MOST_BANDS - len(stripes))
+            records += np.array(tops, dtype="<u2").tobytes()
+            for one in openings:
+                records += spot(one) + bytes([one.kind | one.extra, round(one.blind * 255), *one.colour, *one.frame])
+            for one in wall.hangs:
+                records += spot(one) + bytes([one.kind, round(one.depth * 50), *one.colour, 0, 0, 0])
+    return {
+        "measureCorner": np.array(corners, dtype=np.uint32),
+        "measureCount": np.array(counts, dtype=np.uint16).reshape(-1),
+        "measures": np.frombuffer(bytes(records), dtype=np.uint8),
+    }
 
 
 def areas(frame: Frame, members: list[Area]) -> dict[str, np.ndarray]:

@@ -40,7 +40,7 @@ class Trait(IntFlag):
 
 @dataclass(slots=True)
 class Look:
-    """16 bytes: four colours, each with a number behind it."""
+    """24 bytes: four colours, each with a number behind it, and the usual window."""
 
     wall: Rgb
     material: int
@@ -52,10 +52,14 @@ class Look:
     terraces: int
     metal: Rgb
     traits: int
+    # From one window to the next, its width, its height and its sill, in units of 5 cm; and how many have bars, out of
+    # 255. Nothing if nobody has measured it: then it is the usual of its style.
+    layout: tuple[int, ...] | None = None
 
     def pack(self) -> bytes:
-        wall, material, trim, plinth, door, terraces, metal, traits = astuple(self)
-        return bytes([*wall, material, *trim, plinth, *door, terraces, *metal, traits])
+        wall, material, trim, plinth, door, terraces, metal, traits, layout = astuple(self)
+        window = (*(layout or ()), *bytes(8))[:8]
+        return bytes([*wall, material, *trim, plinth, *door, terraces, *metal, traits, *window])
 
 
 def _pick(options: list[tuple[float, Rgb]], share: float) -> Rgb:

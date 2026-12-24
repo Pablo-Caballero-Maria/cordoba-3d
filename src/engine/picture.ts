@@ -21,6 +21,7 @@ import {
   ShaderMaterial,
   UnsignedInt101111Type,
   Vector2,
+  Vector3,
   Vector4,
   WebGLRenderTarget,
   type IUniform,
@@ -142,6 +143,7 @@ uniform highp sampler2D uShade;
 uniform highp sampler2D uDepth;
 uniform vec2 uSize;
 uniform float uGlowing, uNightly;
+uniform vec3 uBalance;
 ${METRES}
 void main() {
   vec3 colour = texture2D(uScene, vUv).rgb;
@@ -166,9 +168,7 @@ void main() {
   // A lens lets a little less light into the corners.
   vec2 off = vUv - 0.5;
   colour *= 1.0 - dot(off, off) * 0.26;
-  // Shadows a little cooler, lights a little warmer, and some more colour.
-  float tone = smoothstep(0.02, 1.4, light);
-  colour *= mix(vec3(0.985, 1.0, 1.035), vec3(1.018, 1.0, 0.975), tone);
+  colour *= uBalance;
   colour = max(mix(vec3(dot(colour, vec3(0.2126, 0.7152, 0.0722))), colour, 1.03 - 0.03 * uNightly), 0.0);
   gl_FragColor = vec4(colour, 1.0);
   #include <tonemapping_fragment>
@@ -213,6 +213,7 @@ export class Picture {
     samples: number,
     taps: number,
     night: IUniform<number>,
+    balance: Vector3,
   ) {
     this.shot = target("colour", LinearFilter);
     this.shot.samples = samples;
@@ -246,6 +247,7 @@ export class Picture {
       uShade: { value: this.shades[0].texture },
       uGlowing: { value: 0 },
       uNightly: night,
+      uBalance: { value: balance },
       uDepth,
       uSize,
       uLens,

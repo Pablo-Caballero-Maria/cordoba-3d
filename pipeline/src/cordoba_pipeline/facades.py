@@ -161,7 +161,7 @@ def cast_of(picture: np.ndarray, built: np.ndarray, boxes: list[list]) -> np.nda
     # Grass, red tiles or somebody's car say nothing about the light.
     if grey.mean() < 0.6:
         return USUAL_CAST
-    return np.clip(np.median(lab[grey], axis=0)[1:] - GROUND, (-3, -4), (3, 9))
+    return np.clip(np.median(lab[grey], axis=0)[1:] - GROUND, (-3, -8), (3, 9))
 
 
 def settle(lab: np.ndarray, brightest: float, cast: np.ndarray) -> np.ndarray:
@@ -172,8 +172,8 @@ def settle(lab: np.ndarray, brightest: float, cast: np.ndarray) -> np.ndarray:
     gain = min(94 / max(brightest, 40), 1.15 if chroma > 22 else 2.35)
     light = float(np.clip(lab[0] * gain, 12, 95))
     red, yellow = float(lab[1]), float(lab[2])
-    # Only a strong blue is paint: lavender and sky blue walls are white ones under the sky.
-    if yellow < 1 and chroma < 24:
+    # Only a strong blue is paint: lavender and sky blue walls are white ones under the sky, the lighter the bluer.
+    if yellow < 1 and chroma < 24 + 0.7 * max(light - 70, 0):
         red, yellow, chroma = min(red * 0.4, 1.0), 3.0, 3.0
     if chroma < 9:
         # Whitewash and pale renders are never as grey as the shade makes them.

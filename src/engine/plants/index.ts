@@ -15,6 +15,7 @@ import {
   type WebGLRenderTarget,
 } from "three";
 
+import { WORLD_VERSION } from "@/lib/world/address";
 import { TILE_SIZE } from "@/lib/world/constants";
 import { hash } from "@/lib/world/geometry";
 import { SPECIES_COUNT } from "@/lib/world/styles";
@@ -99,7 +100,7 @@ export class Vegetation {
 
   /** The pictures of the leaves. Until they arrive there are no trees. */
   async load(renderer: WebGLRenderer, anisotropy: number): Promise<void> {
-    const sheet = await new TextureLoader().loadAsync("/materials/foliage.webp");
+    const sheet = await new TextureLoader().loadAsync(`/materials/foliage.webp?v=${WORLD_VERSION}`);
     sheet.flipY = false;
     sheet.colorSpace = SRGBColorSpace;
     sheet.anisotropy = anisotropy;
